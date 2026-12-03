@@ -158,6 +158,28 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-ini",
+      "displayName": "ini",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-ini",
+      "description": "INI code formatter.",
+      "website": "https://dprint.dev/plugins/ini/",
+      "npm": {
+        "name": "@dprint/ini"
+      },
+      "selected": false,
+      "configKey": "ini",
+      "keywords": [
+        "ini",
+        "editorconfig",
+        "cfg",
+        "config"
+      ],
+      "fileExtensions": [
+        "ini"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-biome",
       "displayName": "biome",
       "repoUrl": "https://github.com/dprint/dprint-plugin-biome",
