@@ -38,7 +38,7 @@
       "name": "dprint-plugin-json",
       "displayName": "json",
       "repoUrl": "https://github.com/dprint/dprint-plugin-json",
-      "description": "JSON/JSONC code formatter.",
+      "description": "JSON/JSONC/JSON5 code formatter.",
       "website": "https://dprint.dev/plugins/json/",
       "npm": {
         "name": "@dprint/json"
@@ -47,11 +47,13 @@
       "configKey": "json",
       "keywords": [
         "json",
-        "jsonc"
+        "jsonc",
+        "json5"
       ],
       "fileExtensions": [
         "json",
-        "jsonc"
+        "jsonc",
+        "json5"
       ],
       "configExcludes": [
         "**/*-lock.json"
@@ -120,7 +122,8 @@
         "container"
       ],
       "fileExtensions": [
-        "dockerfile"
+        "dockerfile",
+        "Dockerfile"
       ],
       "fileNames": [
         "Dockerfile"
