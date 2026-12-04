@@ -119,14 +119,19 @@
       "keywords": [
         "docker",
         "dockerfile",
-        "container"
+        "container",
+        "containerfile",
+        "podman"
       ],
       "fileExtensions": [
         "dockerfile",
-        "Dockerfile"
+        "Dockerfile",
+        "containerfile",
+        "Containerfile"
       ],
       "fileNames": [
-        "Dockerfile"
+        "Dockerfile",
+        "Containerfile"
       ],
       "configExcludes": []
     },
