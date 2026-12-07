@@ -191,7 +191,7 @@
       "name": "dprint-plugin-biome",
       "displayName": "biome",
       "repoUrl": "https://github.com/dprint/dprint-plugin-biome",
-      "description": "Biome (JS/TS/JSON) wrapper plugin.",
+      "description": "Biome (JS/TS/JSON/CSS/GraphQL) wrapper plugin.",
       "website": "https://dprint.dev/plugins/biome/",
       "npm": {
         "name": "@dprint/biome"
@@ -203,7 +203,9 @@
         "rome",
         "javascript",
         "typescript",
-        "json"
+        "json",
+        "css",
+        "graphql"
       ],
       "fileExtensions": [
         "ts",
@@ -341,7 +343,7 @@
       "name": "dprint_plugin_markup",
       "displayName": "g-plane/markup_fmt",
       "repoUrl": "https://github.com/g-plane/markup_fmt",
-      "description": "HTML, Vue, Svelte, Astro, Angular, Jinja, Twig, Nunjucks, and Vento formatter.",
+      "description": "HTML, Vue, Svelte, Astro, Angular, Jinja, Twig, Nunjucks, Vento, Mustache, Handlebars, and XML formatter.",
       "website": "https://dprint.dev/plugins/markup_fmt/",
       "npm": {
         "name": "dprint-plugin-markup"
@@ -437,7 +439,7 @@
       "name": "dprint-plugin-oxc",
       "displayName": "oxc",
       "repoUrl": "https://github.com/dprint/dprint-plugin-oxc",
-      "description": "Oxc (JS/TS/JSON/CSS/SCSS/Less/GraphQL/YAML/TOML) wrapper plugin.",
+      "description": "Oxc (JS/TS/JSON/CSS/SCSS/Less/GraphQL/YAML/Markdown/TOML/HTML/Vue) wrapper plugin.",
       "website": "https://dprint.dev/plugins/oxc/",
       "npm": {
         "name": "@dprint/oxc"
@@ -456,7 +458,10 @@
         "less",
         "graphql",
         "yaml",
-        "toml"
+        "markdown",
+        "toml",
+        "html",
+        "vue"
       ],
       "fileExtensions": [
         "ts",
@@ -475,9 +480,15 @@
         "less",
         "graphql",
         "gql",
+        "graphqls",
         "yaml",
         "yml",
-        "toml"
+        "md",
+        "markdown",
+        "toml",
+        "html",
+        "htm",
+        "vue"
       ],
       "configExcludes": [
         "**/node_modules",
@@ -1294,7 +1305,7 @@
       "name": "dprint-plugin-bun",
       "displayName": "bun",
       "repoUrl": "https://github.com/dprint/dprint-plugin-bun",
-      "description": "Bun (JS/TS/JSON/CSS/SCSS/Less/GraphQL/YAML/Markdown/HTML/Vue/Handlebars/TOML) wrapper plugin.",
+      "description": "Bun (JS/TS/JSON/CSS/SCSS/Less/GraphQL/YAML/Markdown/HTML/Vue/Handlebars/Svelte/TOML) wrapper plugin.",
       "website": "https://dprint.dev/plugins/bun/",
       "npm": {
         "name": "@dprint/bun"
@@ -1319,6 +1330,7 @@
         "vue",
         "mjml",
         "handlebars",
+        "svelte",
         "toml"
       ],
       "fileExtensions": [
@@ -1350,7 +1362,8 @@
         "htm",
         "vue",
         "mjml",
-        "toml"
+        "toml",
+        "svelte"
       ],
       "fileNames": [
         ".babelrc",
