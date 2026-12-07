@@ -180,10 +180,30 @@
         "ini",
         "editorconfig",
         "cfg",
-        "config"
+        "config",
+        "gitconfig"
       ],
       "fileExtensions": [
-        "ini"
+        "ini",
+        "cnf",
+        "editorconfig",
+        "gitconfig",
+        "lektorproject"
+      ],
+      "fileNames": [
+        ".coveragerc",
+        ".editorconfig",
+        ".flake8",
+        ".gitconfig",
+        ".gitmodules",
+        ".npmrc",
+        ".pylintrc",
+        ".shellcheckrc",
+        "buildozer.spec",
+        "gitconfig",
+        "pylintrc",
+        "setup.cfg",
+        "vlcrc"
       ],
       "configExcludes": []
     },
