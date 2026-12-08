@@ -1,9 +1,16 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createRequestHandler, resolvePluginOrSchemaUrl } from "./handleRequest.js";
+import { fakeNpm } from "./utils/fakeNpm.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 // builds the info file for real, which makes a serialized github request per
-// plugin, so this grows by roughly a request every time a plugin is added
+// plugin, so this grows by roughly a request every time a plugin is added. npm
+// is faked, since asking it about every plugin at once gets rate limited
 it("should get info.json", { timeout: 60_000 }, async () => {
+  const npmUrls = fakeNpm();
   const { handleRequest } = createRequestHandler();
   const response = await handleRequest(
     new Request("https://plugins.dprint.dev/info.json"),
@@ -15,6 +22,8 @@ it("should get info.json", { timeout: 60_000 }, async () => {
     expect(typeof pluginData.version).toEqual("string");
     expect(typeof pluginData.url).toEqual("string");
   }
+  // the npm lookups went to the fake
+  expect(npmUrls).toContain("https://registry.npmjs.org/@dprint/typescript/latest");
 });
 
 it("should get cli.json", async () => {
