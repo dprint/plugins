@@ -945,7 +945,7 @@
       "name": "dprint-plugin-exec",
       "displayName": "exec",
       "repoUrl": "https://github.com/dprint/dprint-plugin-exec",
-      "description": "Formats code using formatting CLIs installed on the host machine (rustfmt, clang-format, shfmt, etc.).",
+      "description": "Formats code using formatting CLIs installed on the host machine (clang-format, shfmt, etc.).",
       "website": "https://dprint.dev/plugins/exec/",
       "npm": {
         "name": "@dprint/exec"
@@ -953,8 +953,6 @@
       "selected": false,
       "configKey": "exec",
       "keywords": [
-        "rust",
-        "rustfmt",
         "c",
         "c++",
         "cpp",
@@ -972,23 +970,6 @@
         "cwd": "${configDir}"
       },
       "configItems": [
-        {
-          "match": {
-            "fileExtensions": [
-              "rs"
-            ]
-          },
-          "config": {
-            "commands": [
-              {
-                "command": "rustfmt",
-                "exts": [
-                  "rs"
-                ]
-              }
-            ]
-          }
-        },
         {
           "match": {
             "fileExtensions": [
