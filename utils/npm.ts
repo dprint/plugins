@@ -76,10 +76,9 @@ const FETCH_TIMEOUT_MS = 10_000;
 async function fetchJson(url: string) {
   const response = await withTimeout(
     (signal) =>
-      fetchWithRetries(url, {
-        headers: { "user-agent": "dprint-plugins" },
-        signal,
-      }, /* retries */ 1),
+      // no custom user agent: npm rate limits one that every instance of this
+      // service shares, which made all of these fail with 429s
+      fetchWithRetries(url, { signal }, /* retries */ 1),
     FETCH_TIMEOUT_MS,
   );
   if (!response.ok) {
