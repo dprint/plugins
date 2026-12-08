@@ -8,7 +8,15 @@ const packageNames = [
   "not a package name",
 ];
 
-it("should get download counts", async () => {
+it("should get download counts", async (context) => {
+  // npm's downloads API rate limits by IP (Cloudflare "error code: 1015"), and
+  // it blocks GitHub's shared runners for hours at a time, so this can't run then
+  const probe = await fetch("https://api.npmjs.org/downloads/point/last-month/@dprint/typescript");
+  await probe.body?.cancel();
+  if (probe.status === 429) {
+    context.skip("npm's downloads API is rate limiting this machine");
+  }
+
   const counts = await getNpmDownloadCounts(packageNames);
   expect(counts.get("@dprint/typescript")).toBeGreaterThan(0);
   expect(counts.get("dprint-plugin-malva")).toBeGreaterThan(0);
