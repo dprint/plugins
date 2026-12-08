@@ -288,6 +288,26 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-rustfmt",
+      "displayName": "rustfmt",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-rustfmt",
+      "description": "rustfmt (Rust) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/rustfmt/",
+      "npm": {
+        "name": "@dprint/rustfmt"
+      },
+      "selected": false,
+      "configKey": "rustfmt",
+      "keywords": [
+        "rust",
+        "rustfmt"
+      ],
+      "fileExtensions": [
+        "rs"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-jupyter",
       "displayName": "jupyter",
       "repoUrl": "https://github.com/dprint/dprint-plugin-jupyter",
