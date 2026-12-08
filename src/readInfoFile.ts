@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import infoJson from "./info.json" with { type: "json" };
+import infoJson from "../info.json" with { type: "json" };
 import { getLatestInfo, getPluginRepo, type PluginNpmInfo } from "./plugins.js";
 import { getDownloadCounts, type PluginDownloadCounts } from "./utils/analytics.js";
 import { getNpmDownloadCounts, getNpmLatestVersions } from "./utils/npm.js";

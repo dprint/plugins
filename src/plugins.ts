@@ -1,4 +1,4 @@
-import infoJson from "./info.json" with { type: "json" };
+import infoJson from "../info.json" with { type: "json" };
 import { checkGithubRepoExists, getLatestReleaseInfo } from "./utils/mod.js";
 
 const tagPattern = "([A-Za-z0-9\._]+)";
