@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import infoJson from "./info.json" with { type: "json" };
+import infoJson from "../info.json" with { type: "json" };
 import { getPluginRepo, tryResolveAssetUrl, tryResolveLatestJson } from "./plugins.js";
 import { getLatestReleaseInfo } from "./utils/github.js";
 
