@@ -942,6 +942,31 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-fantomas",
+      "displayName": "dprint-plugin-fantomas",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-fantomas",
+      "description": "F# code formatter (Fantomas).",
+      "website": "https://dprint.dev/plugins/fantomas/",
+      "npm": {
+        "name": "@dprint/fantomas"
+      },
+      "selected": false,
+      "configKey": "fantomas",
+      "keywords": [
+        "f#",
+        "fsharp",
+        "dotnet",
+        ".net",
+        "fantomas"
+      ],
+      "fileExtensions": [
+        "fs",
+        "fsi",
+        "fsx"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-exec",
       "displayName": "exec",
       "repoUrl": "https://github.com/dprint/dprint-plugin-exec",
