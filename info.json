@@ -1070,7 +1070,7 @@
       "name": "dprint-plugin-clang-format",
       "displayName": "clang-format",
       "repoUrl": "https://github.com/dprint/dprint-plugin-clang-format",
-      "description": "clang-format (C/C++/Objective-C) wrapper plugin.",
+      "description": "clang-format (C/C++/Objective-C/Protobuf) wrapper plugin.",
       "website": "https://dprint.dev/plugins/clang-format/",
       "npm": {
         "name": "@dprint/clang-format"
@@ -1083,6 +1083,9 @@
         "cpp",
         "objective-c",
         "objc",
+        "protobuf",
+        "proto",
+        "textproto",
         "clang",
         "clang-format"
       ],
@@ -1096,7 +1099,10 @@
         "hpp",
         "hxx",
         "m",
-        "mm"
+        "mm",
+        "proto",
+        "txtpb",
+        "textproto"
       ],
       "configExcludes": []
     },
