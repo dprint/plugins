@@ -987,6 +987,28 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-rubyfmt",
+      "displayName": "rubyfmt",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-rubyfmt",
+      "description": "Ruby formatter (rubyfmt) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/rubyfmt/",
+      "npm": {
+        "name": "@dprint/rubyfmt"
+      },
+      "selected": false,
+      "configKey": "rubyfmt",
+      "keywords": [
+        "ruby",
+        "rubyfmt"
+      ],
+      "fileExtensions": [
+        "rb",
+        "rake",
+        "gemspec"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-exec",
       "displayName": "exec",
       "repoUrl": "https://github.com/dprint/dprint-plugin-exec",
