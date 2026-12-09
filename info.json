@@ -1009,6 +1009,31 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-texfmt",
+      "displayName": "tex-fmt",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-texfmt",
+      "description": "LaTeX formatter (tex-fmt) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/texfmt/",
+      "npm": {
+        "name": "@dprint/texfmt"
+      },
+      "selected": false,
+      "configKey": "texfmt",
+      "keywords": [
+        "latex",
+        "tex",
+        "bibtex",
+        "tex-fmt"
+      ],
+      "fileExtensions": [
+        "tex",
+        "sty",
+        "cls",
+        "bib"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-exec",
       "displayName": "exec",
       "repoUrl": "https://github.com/dprint/dprint-plugin-exec",
