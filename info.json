@@ -967,6 +967,26 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-gleam",
+      "displayName": "gleam",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-gleam",
+      "description": "Gleam formatter (gleam format) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/gleam/",
+      "npm": {
+        "name": "@dprint/gleam"
+      },
+      "selected": false,
+      "configKey": "gleam",
+      "keywords": [
+        "gleam",
+        "gleam-format"
+      ],
+      "fileExtensions": [
+        "gleam"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-exec",
       "displayName": "exec",
       "repoUrl": "https://github.com/dprint/dprint-plugin-exec",

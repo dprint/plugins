@@ -60,6 +60,7 @@ const KNOWN_DPRINT_PLUGIN_REPOS = new Set([
   "dprint/dprint-plugin-tidy",
   "dprint/dprint-plugin-typstyle",
   "dprint/dprint-plugin-fantomas",
+  "dprint/dprint-plugin-gleam",
   // moved to the dprint org, kept so urls from existing configs resolve without an api call
   "kachick/dprint-plugin-kdl",
   "kachick/dprint-plugin-nix",
