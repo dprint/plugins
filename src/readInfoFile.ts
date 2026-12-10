@@ -43,9 +43,11 @@ export interface PluginData {
   // present on plugins like exec where the real extensions/commands live in
   // per-match config rather than top-level fileExtensions
   configItems?: PluginConfigItem[];
+  // config `dprint init` adds for the plugin
+  defaultConfig?: Record<string, unknown>;
 }
 
-interface PluginConfigItem {
+export interface PluginConfigItem {
   match?: { fileExtensions?: string[] };
   config?: { commands?: { command?: string; exts?: string[] }[] };
 }

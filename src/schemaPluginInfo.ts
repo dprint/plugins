@@ -2,6 +2,7 @@
 // schema.json, which info.json lists instead of what's declared in this repo's
 // info.json (see `@dprint/automation`'s `SchemaPluginInfo`)
 
+import type { PluginConfigItem } from "./readInfoFile.js";
 import { fetchWithRetries } from "./utils/fetchWithRetries.js";
 import { LruCache } from "./utils/LruCache.js";
 import { r2Get, r2Put } from "./utils/r2Cache.js";
@@ -15,6 +16,8 @@ export interface SchemaPluginInfo {
   fileExtensions?: string[];
   fileNames?: string[];
   configExcludes?: string[];
+  defaultConfig?: Record<string, unknown>;
+  configItems?: PluginConfigItem[];
 }
 
 const stringProperties = ["displayName", "description", "configKey"] as const;
@@ -70,6 +73,14 @@ export function readSchemaPluginInfo(schema: unknown): SchemaPluginInfo | undefi
       result[name] = value;
     }
   }
+  const defaultConfig = getObjectProperty(info, "defaultConfig");
+  if (isObject(defaultConfig)) {
+    result.defaultConfig = defaultConfig;
+  }
+  const configItems = getObjectProperty(info, "configItems");
+  if (Array.isArray(configItems) && configItems.every(isConfigItem)) {
+    result.configItems = configItems;
+  }
   return result;
 }
 
@@ -99,10 +110,20 @@ async function fetchSchemaText(githubUrl: string, ctx?: ExecutionContext) {
   return new TextDecoder().decode(body);
 }
 
+// the cli reads an item's extensions and merges its config into the plugin's
+function isConfigItem(value: unknown): value is PluginConfigItem {
+  const extensions = getObjectProperty(getObjectProperty(value, "match"), "fileExtensions");
+  return isObject(getObjectProperty(value, "config"))
+    && Array.isArray(extensions)
+    && extensions.every((extension) => typeof extension === "string");
+}
+
 // the schema comes from a plugin, so it's looked up without the prototype
 // (ex. `constructor`)
 function getObjectProperty(value: unknown, name: string): unknown {
-  return typeof value === "object" && value != null && !Array.isArray(value) && Object.hasOwn(value, name)
-    ? (value as Record<string, unknown>)[name]
-    : undefined;
+  return isObject(value) && Object.hasOwn(value, name) ? value[name] : undefined;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value != null && !Array.isArray(value);
 }

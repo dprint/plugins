@@ -10,6 +10,8 @@ it("should read the plugin info of a schema", () => {
     fileExtensions: ["ts"],
     fileNames: [],
     configExcludes: ["**/node_modules"],
+    defaultConfig: { associations: ["**/*.mts"] },
+    configItems: [{ match: { fileExtensions: ["sh"] }, config: { commands: [{ command: "shfmt", exts: ["sh"] }] } }],
   };
   expect(readSchemaPluginInfo({ "x-plugin": info, properties: {} })).toEqual(info);
 });
@@ -27,6 +29,8 @@ it("should leave out what isn't plugin info", () => {
         configKey: "a",
         fileExtensions: "ts",
         unknown: "a",
+        defaultConfig: ["a"],
+        configItems: [{ match: { fileExtensions: "sh" }, config: {} }],
       },
     }),
   ).toEqual({ configKey: "a" });
