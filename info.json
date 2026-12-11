@@ -208,6 +208,29 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-asciidoc",
+      "displayName": "asciidoc",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-asciidoc",
+      "description": "AsciiDoc code formatter.",
+      "website": "https://dprint.dev/plugins/asciidoc/",
+      "npm": {
+        "name": "@dprint/asciidoc"
+      },
+      "selected": false,
+      "configKey": "asciidoc",
+      "keywords": [
+        "asciidoc",
+        "adoc",
+        "asciidoctor",
+        "documentation"
+      ],
+      "fileExtensions": [
+        "adoc",
+        "asciidoc"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-biome",
       "displayName": "biome",
       "repoUrl": "https://github.com/dprint/dprint-plugin-biome",
