@@ -45,6 +45,7 @@ const KNOWN_DPRINT_PLUGIN_REPOS = new Set([
   "dprint/dprint-plugin-sql",
   "dprint/dprint-plugin-ini",
   "dprint/dprint-plugin-asciidoc",
+  "dprint/dprint-plugin-dlang",
   "dprint/dprint-plugin-bun",
   "dprint/dprint-plugin-clang-format",
   "dprint/dprint-plugin-cedar",
