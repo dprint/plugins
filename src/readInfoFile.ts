@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import infoJson from "../info.json" with { type: "json" };
 import { getLatestInfo, getPluginRepo, type PluginNpmInfo } from "./plugins.js";
+import { getSchemaPluginInfo, type SchemaPluginInfo } from "./schemaPluginInfo.js";
 import { getDownloadCounts, type PluginDownloadCounts } from "./utils/analytics.js";
 import { getNpmDownloadCounts, getNpmLatestVersions } from "./utils/npm.js";
 
@@ -32,7 +33,8 @@ export interface PluginData {
   // optional dprint.dev docs page (carried over from info.json)
   repoUrl?: string;
   website?: string;
-  // descriptive fields carried over from info.json, used to index the search
+  // descriptive fields from the `x-plugin` of the latest release's schema.json,
+  // or carried over from info.json when it doesn't have them. used to index the search
   description?: string;
   configKey?: string;
   keywords?: string[];
@@ -41,9 +43,11 @@ export interface PluginData {
   // present on plugins like exec where the real extensions/commands live in
   // per-match config rather than top-level fileExtensions
   configItems?: PluginConfigItem[];
+  // config `dprint init` adds for the plugin
+  defaultConfig?: Record<string, unknown>;
 }
 
-interface PluginConfigItem {
+export interface PluginConfigItem {
   match?: { fileExtensions?: string[] };
   config?: { commands?: { command?: string; exts?: string[] }[] };
 }
@@ -178,7 +182,9 @@ async function buildInfoFile(origin: string): Promise<Readonly<PluginsData>> {
       npmDownloadCounts: await npmDownloadCountsPromise,
       npmVersions: await npmVersionsPromise,
     };
-    return released.map(({ plugin, info }) => toPluginData(plugin, info, sources));
+    // these are release assets rather than GitHub api requests, so they're fetched together
+    const schemaInfos = await Promise.all(released.map(({ info }) => getSchemaPluginInfo(info.schemaGithubUrl)));
+    return released.map(({ plugin, info }, i) => toPluginData(plugin, info, sources, schemaInfos[i]));
   }
 }
 
@@ -189,6 +195,7 @@ export interface PluginReleaseInfo {
   repoUrl: string;
   downloadKey: string;
   tag: string;
+  schemaGithubUrl: string;
 }
 
 /** What the build looked up for the plugins as a whole. */
@@ -199,18 +206,21 @@ export interface ResolvedSources {
 }
 
 /**
- * Merges an info.json entry with what the build resolved for it. Exported
- * because this is what decides the shape of the served info.json.
+ * Merges an info.json entry with what the build resolved for it, where what
+ * the plugin's schema says about itself replaces what info.json declares.
+ * Exported because this is what decides the shape of the served info.json.
  */
 export function toPluginData(
   plugin: { name: string; npm?: PluginNpmInfo },
   info: PluginReleaseInfo,
   sources: ResolvedSources,
+  schemaInfo?: SchemaPluginInfo,
 ): PluginData {
   const counts = sources.downloadCounts.get(info.downloadKey);
   const npm = plugin.npm;
   return {
     ...plugin,
+    ...schemaInfo,
     version: info.version,
     url: info.url,
     repoUrl: info.repoUrl,

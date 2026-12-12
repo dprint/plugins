@@ -7,6 +7,7 @@ const info: PluginReleaseInfo = {
   repoUrl: "https://github.com/dprint/dprint-plugin-test",
   downloadKey: "dprint/dprint-plugin-test",
   tag: "1.0.0",
+  schemaGithubUrl: "https://github.com/dprint/dprint-plugin-test/releases/download/1.0.0/schema.json",
 };
 
 function createSources(data: Partial<ResolvedSources> = {}): ResolvedSources {
@@ -60,4 +61,22 @@ it("should tolerate every lookup coming back empty", () => {
   });
   expect(result.downloadCount).toEqual({ currentVersion: 0, allVersions: 0 });
   expect(result.url).toEqual(info.url);
+});
+
+it("should use what the plugin's schema says about it over info.json", () => {
+  const result = toPluginData(
+    { name: "t", description: "Old.", configKey: "old", fileExtensions: ["a"], keywords: ["k"] } as { name: string },
+    info,
+    createSources(),
+    { description: "New.", configKey: "test", fileExtensions: ["b", "c"] },
+  );
+  expect(result).toMatchObject({
+    name: "t",
+    description: "New.",
+    configKey: "test",
+    fileExtensions: ["b", "c"],
+    // what the schema doesn't say stays as info.json declares it
+    keywords: ["k"],
+    url: info.url,
+  });
 });

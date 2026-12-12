@@ -257,6 +257,10 @@ export async function getLatestInfo(username: string, repoName: string, origin: 
     // downloads are recorded under and the tag of the latest release
     downloadKey: `${username}/${repoName}`,
     tag: releaseInfo.tagName,
+    // the schema.json of the latest release, which may say what info.json lists about the plugin
+    schemaGithubUrl: `https://github.com/${username}/${repoName}/releases/download/${releaseInfo.tagName}/${
+      getReleaseAssetName(username, repoName, "schema.json")
+    }`,
     // the npm package this plugin is published to, when it has one
     npm: npmPackagesByRepo.get(`${username}/${repoName}`),
     // why this plugin shouldn't be used anymore, when it's been replaced
