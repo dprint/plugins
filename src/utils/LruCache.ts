@@ -132,7 +132,7 @@ export class LruCacheWithExpiry<TKey, TValue> {
           this.#set(key, newValue);
           return newValue;
         } catch (err) {
-          console.error("Updating cache failed. Using old value.", err);
+          console.warn("Updating cache failed. Using old value.", err);
           return expirableValue.value;
         }
       } else {

@@ -80,3 +80,42 @@ it("should use what the plugin's schema says about it over info.json", () => {
     url: info.url,
   });
 });
+
+const previous = {
+  name: "t",
+  url: "https://plugins.dprint.dev/test-0.9.0.wasm",
+  version: "1.0.0",
+  npm: { name: "@dprint/test", version: "1.2.2" },
+  downloadCount: { currentVersion: 30, allVersions: 950 },
+};
+
+it("should use the previous build's npm data when looking it up failed", () => {
+  const result = toPluginData(
+    { name: "t", npm: { name: "@dprint/test" } },
+    info,
+    createSources({ npmVersions: new Map(), npmDownloadCounts: new Map() }),
+    undefined,
+    previous,
+  );
+  expect(result.npm).toEqual({ name: "@dprint/test", version: "1.2.2" });
+  // the previous total rather than one without the npm downloads
+  expect(result.downloadCount).toEqual({ currentVersion: 40, allVersions: 950 });
+});
+
+it("should use the previous build's download counts when analytics failed", () => {
+  const sources = createSources({ downloadCounts: undefined });
+  expect(toPluginData({ name: "t", npm: { name: "@dprint/test" } }, info, sources, undefined, previous).downloadCount)
+    .toEqual({ currentVersion: 30, allVersions: 950 });
+  // the previous count of the current version is only used for the same version
+  expect(
+    toPluginData({ name: "t" }, info, sources, undefined, { ...previous, version: "0.9.0" }).downloadCount,
+  ).toEqual({ currentVersion: 0, allVersions: 950 });
+  // without a previous build, nothing is made up
+  expect(toPluginData({ name: "t" }, info, sources).downloadCount).toEqual({ currentVersion: 0, allVersions: 0 });
+});
+
+it("should not use the previous build when the lookups succeeded", () => {
+  const result = toPluginData({ name: "t", npm: { name: "@dprint/test" } }, info, createSources(), undefined, previous);
+  expect(result.npm).toEqual({ name: "@dprint/test", version: "1.2.3" });
+  expect(result.downloadCount).toEqual({ currentVersion: 40, allVersions: 1000 });
+});

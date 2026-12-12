@@ -9,7 +9,7 @@ afterEach(() => {
 
 it("should retry a 429 after the Retry-After delay", async () => {
   vi.useFakeTimers();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const fetchMock = stubFetch([
     new Response("slow down", { status: 429, headers: { "retry-after": "3" } }),
     new Response("ok"),
@@ -26,7 +26,7 @@ it("should retry a 429 after the Retry-After delay", async () => {
 
 it("should back off when a 429 has no Retry-After", async () => {
   vi.useFakeTimers();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const fetchMock = stubFetch([new Response("", { status: 429 }), new Response("ok")]);
 
   const promise = fetchWithRetries("https://example.com", undefined, 1);
@@ -55,7 +55,7 @@ it("should not retry other client errors", async () => {
 });
 
 it("should stop waiting when the request is aborted", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const controller = new AbortController();
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.signal?.aborted) {

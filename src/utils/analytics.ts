@@ -23,14 +23,18 @@ const downloadCounts = new LazyExpirableValue<Map<string, PluginDownloadCounts>>
   createValue: queryDownloadCounts,
 });
 
-/** Gets the download counts per plugin keyed by `username/repo`. */
-export async function getDownloadCounts(): Promise<Map<string, PluginDownloadCounts>> {
+/**
+ * Gets the download counts per plugin keyed by `username/repo`, or undefined
+ * when getting them failed.
+ */
+export async function getDownloadCounts(): Promise<Map<string, PluginDownloadCounts> | undefined> {
   try {
     return await downloadCounts.getValue();
   } catch (err) {
-    // don't let analytics being unavailable break the info file build
-    console.error("Failed to get download counts from analytics.", err);
-    return new Map();
+    // don't let analytics being unavailable break the info file build, which
+    // uses the previous build's counts instead
+    console.warn("Failed to get download counts from analytics.", err);
+    return undefined;
   }
 }
 

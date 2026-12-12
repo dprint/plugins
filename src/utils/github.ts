@@ -25,7 +25,8 @@ export async function checkGithubRepoExists(username: string, repoName: string) 
         throw new Error(`Invalid response status: ${response.status}`);
       }
     } catch (err) {
-      console.error("Error fetching cache.", err);
+      // a warning, since the repo name is used as is instead
+      console.warn("Failed checking if the GitHub repo exists.", err);
       return false;
     }
     repoExistsCache.set(url, result);

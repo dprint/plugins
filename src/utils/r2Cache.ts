@@ -20,7 +20,7 @@ export async function r2Get(githubUrl: string): Promise<R2ObjectBody | null> {
   try {
     return await env.PLUGIN_CACHE.get(toR2Key(githubUrl));
   } catch (err) {
-    console.error("R2 get error:", err);
+    console.warn("R2 get error:", err);
     return null;
   }
 }
@@ -34,6 +34,6 @@ export async function r2Put(githubUrl: string, body: ArrayBuffer, contentType: s
       httpMetadata: { contentType },
     });
   } catch (err) {
-    console.error("R2 put error:", err);
+    console.warn("R2 put error:", err);
   }
 }
