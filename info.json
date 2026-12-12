@@ -231,6 +231,27 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-dlang",
+      "displayName": "dlang",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-dlang",
+      "description": "D code formatter.",
+      "website": "https://dprint.dev/plugins/dlang/",
+      "npm": {
+        "name": "@dprint/dlang"
+      },
+      "selected": false,
+      "configKey": "dlang",
+      "keywords": [
+        "d",
+        "dlang"
+      ],
+      "fileExtensions": [
+        "d",
+        "di"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-biome",
       "displayName": "biome",
       "repoUrl": "https://github.com/dprint/dprint-plugin-biome",
