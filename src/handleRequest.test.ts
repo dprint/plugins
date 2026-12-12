@@ -36,6 +36,23 @@ it("should get cli.json", async () => {
   expect(typeof data.version).toEqual("string");
 });
 
+it("should only pretty print json for a browser", async () => {
+  const { handleRequest } = createRequestHandler();
+  const browserResponse = await handleRequest(
+    new Request("https://plugins.dprint.dev/cli.json", {
+      headers: { accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+    }),
+  );
+  const browserText = await browserResponse.text();
+  expect(browserText).toEqual(JSON.stringify(JSON.parse(browserText), undefined, 2));
+  expect(browserResponse.headers.get("vary")).toEqual("Origin, Accept");
+
+  // ex. the cli, which doesn't ask for html
+  const response = await handleRequest(new Request("https://plugins.dprint.dev/cli.json"));
+  const text = await response.text();
+  expect(text).toEqual(JSON.stringify(JSON.parse(text)));
+});
+
 async function resolveUrl(url: string) {
   return await resolvePluginOrSchemaUrl(new URL(url));
 }
