@@ -60,24 +60,18 @@ export function createRequestHandler() {
             status: 404,
           });
         } else {
-          return createJsonResponse(
-            JSON.stringify(userLatestInfo, undefined, 2),
-            request,
-          );
+          return createJsonResponse(userLatestInfo, request);
         }
       }
 
       if (url.pathname.startsWith("/info.json")) {
         const infoFileData = await readInfoFile(url.origin, ctx);
-        return createJsonResponse(
-          JSON.stringify(infoFileData, null, 2),
-          request,
-        );
+        return createJsonResponse(infoFileData, request);
       }
 
       if (url.pathname.startsWith("/cli.json")) {
         const cliInfo = await getCliInfo();
-        return createJsonResponse(JSON.stringify(cliInfo, null, 2), request);
+        return createJsonResponse(cliInfo, request);
       }
 
       if (url.pathname === "/robots.txt") {
@@ -235,12 +229,16 @@ function isLocalHostname(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1";
 }
 
-function createJsonResponse(text: string, request: Request) {
-  return new Response(text, {
+// pretty prints the json for a browser viewing it, which asks for html, and
+// otherwise keeps it small for the cli and other programs
+function createJsonResponse(data: unknown, request: Request) {
+  const isBrowser = request.headers.get("accept")?.includes("text/html") ?? false;
+  return new Response(JSON.stringify(data, undefined, isBrowser ? 2 : undefined), {
     headers: {
       "content-type": contentTypes.json,
       "Access-Control-Allow-Origin": getAccessControlAllowOrigin(request),
-      "Vary": "Origin",
+      // the text differs by whether it's a browser
+      "Vary": "Origin, Accept",
     },
     status: 200,
   });
