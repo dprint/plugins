@@ -83,13 +83,13 @@ export async function readInfoFile(origin: string, ctx?: ExecutionContext): Prom
       return entry.data; // R2 had a fresh copy
     }
     if (age < MAX_STALE_MS) {
-      refreshInBackground(origin, ctx);
+      refreshInBackground(origin, entry.data, ctx);
       return entry.data; // serve stale while it refreshes
     }
     // older than the max — fall through and rebuild synchronously
   }
 
-  return (await build(origin)).data;
+  return (await build(origin, entry?.data)).data;
 }
 
 function freshest(a: CacheEntry | undefined, b: CacheEntry | undefined) {
@@ -98,28 +98,30 @@ function freshest(a: CacheEntry | undefined, b: CacheEntry | undefined) {
   return a.builtAt >= b.builtAt ? a : b;
 }
 
-function refreshInBackground(origin: string, ctx?: ExecutionContext) {
+function refreshInBackground(origin: string, previous: Readonly<PluginsData>, ctx?: ExecutionContext) {
   if (inFlightBuilds.has(origin)) {
     return; // a rebuild is already running
   }
-  const promise = build(origin).catch((err) => {
-    console.error("Failed to refresh info.json cache.", err);
+  const promise = build(origin, previous).catch((err) => {
+    // a warning, since the stale copy keeps being served
+    console.warn("Failed to refresh info.json cache.", err);
   });
   ctx?.waitUntil(promise);
 }
 
-// dedupes concurrent rebuilds for the same origin so the work happens once
-function build(origin: string): Promise<CacheEntry> {
+// dedupes concurrent rebuilds for the same origin so the work happens once.
+// the previous build is what's used for what can't be looked up this time
+function build(origin: string, previous: Readonly<PluginsData> | undefined): Promise<CacheEntry> {
   let promise = inFlightBuilds.get(origin);
   if (promise == null) {
-    promise = buildAndStore(origin).finally(() => inFlightBuilds.delete(origin));
+    promise = buildAndStore(origin, previous).finally(() => inFlightBuilds.delete(origin));
     inFlightBuilds.set(origin, promise);
   }
   return promise;
 }
 
-async function buildAndStore(origin: string): Promise<CacheEntry> {
-  const entry: CacheEntry = { data: await buildInfoFile(origin), builtAt: Date.now() };
+async function buildAndStore(origin: string, previous: Readonly<PluginsData> | undefined): Promise<CacheEntry> {
+  const entry: CacheEntry = { data: await buildInfoFile(origin, previous), builtAt: Date.now() };
   memoryCache.set(origin, entry);
   await putToR2(origin, entry.data);
   return entry;
@@ -137,7 +139,7 @@ async function getFromR2(origin: string): Promise<CacheEntry | undefined> {
     }
     return { data: await object.json(), builtAt: object.uploaded.getTime() };
   } catch (err) {
-    console.error("Failed to read info.json cache from R2.", err);
+    console.warn("Failed to read info.json cache from R2.", err);
     return undefined;
   }
 }
@@ -148,11 +150,14 @@ async function putToR2(origin: string, data: Readonly<PluginsData>) {
       httpMetadata: { contentType: "application/json; charset=utf-8" },
     });
   } catch (err) {
-    console.error("Failed to write info.json cache to R2.", err);
+    console.warn("Failed to write info.json cache to R2.", err);
   }
 }
 
-async function buildInfoFile(origin: string): Promise<Readonly<PluginsData>> {
+async function buildInfoFile(
+  origin: string,
+  previous: Readonly<PluginsData> | undefined,
+): Promise<Readonly<PluginsData>> {
   return {
     ...infoJson,
     latest: await getLatest(infoJson.latest),
@@ -164,7 +169,7 @@ async function buildInfoFile(origin: string): Promise<Readonly<PluginsData>> {
     // started here and awaited after them rather than before. each falls back
     // to an empty result, since the loop throwing abandons them unawaited.
     const npmPackageNames = latest.map((plugin) => npmInfo(plugin)?.name).filter((name) => name != null);
-    const downloadCountsPromise = getDownloadCounts().catch(() => new Map<string, PluginDownloadCounts>());
+    const downloadCountsPromise = getDownloadCounts().catch(() => undefined);
     const npmDownloadCountsPromise = getNpmDownloadCounts(npmPackageNames).catch(() => new Map<string, number>());
     const npmVersionsPromise = getNpmLatestVersions(npmPackageNames).catch(() => new Map<string, string>());
 
@@ -184,7 +189,10 @@ async function buildInfoFile(origin: string): Promise<Readonly<PluginsData>> {
     };
     // these are release assets rather than GitHub api requests, so they're fetched together
     const schemaInfos = await Promise.all(released.map(({ info }) => getSchemaPluginInfo(info.schemaGithubUrl)));
-    return released.map(({ plugin, info }, i) => toPluginData(plugin, info, sources, schemaInfos[i]));
+    const previousByName = new Map(previous?.latest.map((plugin) => [plugin.name, plugin]));
+    return released.map(({ plugin, info }, i) =>
+      toPluginData(plugin, info, sources, schemaInfos[i], previousByName.get(plugin.name))
+    );
   }
 }
 
@@ -200,7 +208,8 @@ export interface PluginReleaseInfo {
 
 /** What the build looked up for the plugins as a whole. */
 export interface ResolvedSources {
-  downloadCounts: Map<string, PluginDownloadCounts>;
+  /** Undefined when looking them up failed. */
+  downloadCounts: Map<string, PluginDownloadCounts> | undefined;
   npmDownloadCounts: Map<string, number>;
   npmVersions: Map<string, string>;
 }
@@ -208,16 +217,22 @@ export interface ResolvedSources {
 /**
  * Merges an info.json entry with what the build resolved for it, where what
  * the plugin's schema says about itself replaces what info.json declares.
- * Exported because this is what decides the shape of the served info.json.
+ * What couldn't be looked up (ex. npm rate limiting the requests) comes from
+ * the plugin's entry in the previous build, when there is one. Exported
+ * because this is what decides the shape of the served info.json.
  */
 export function toPluginData(
   plugin: { name: string; npm?: PluginNpmInfo },
   info: PluginReleaseInfo,
   sources: ResolvedSources,
   schemaInfo?: SchemaPluginInfo,
+  previous?: PluginData,
 ): PluginData {
-  const counts = sources.downloadCounts.get(info.downloadKey);
+  const counts = sources.downloadCounts?.get(info.downloadKey);
   const npm = plugin.npm;
+  const npmVersion = npm == null ? undefined : sources.npmVersions.get(npm.name) ?? previous?.npm?.version;
+  const npmDownloads = npm == null ? 0 : sources.npmDownloadCounts.get(npm.name);
+  const isMissingDownloads = sources.downloadCounts == null || npmDownloads == null;
   return {
     ...plugin,
     ...schemaInfo,
@@ -228,11 +243,16 @@ export function toPluginData(
     // the npm properties the cli reads (ex. `path`) survive. the package stays
     // listed even when the version lookup failed — the cli reads the name to
     // know the plugin is on npm at all.
-    npm: npm == null ? undefined : { ...npm, version: sources.npmVersions.get(npm.name) },
+    npm: npm == null ? undefined : { ...npm, version: npmVersion },
     downloadCount: {
-      currentVersion: currentVersionDownloads(counts, info.tag),
+      // the previous count is only for the same version
+      currentVersion: sources.downloadCounts == null && previous?.version === info.version
+        ? previous.downloadCount.currentVersion
+        : currentVersionDownloads(counts, info.tag),
       // downloads of the plugin's url from the registry, plus its npm package's
-      allVersions: (counts?.allVersions ?? 0) + (npm == null ? 0 : sources.npmDownloadCounts.get(npm.name) ?? 0),
+      allVersions: isMissingDownloads && previous != null
+        ? previous.downloadCount.allVersions
+        : (counts?.allVersions ?? 0) + (npmDownloads ?? 0),
     },
   };
 }

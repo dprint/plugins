@@ -56,7 +56,9 @@ async function getForEachPackage<T>(packageNames: string[], getValue: (packageNa
     try {
       return await getValue(packageName);
     } catch (err) {
-      console.error(`Failed to get npm data for ${packageName}.`, err);
+      // a warning, since npm rate limits these at times and the info file
+      // build uses the previous build's value instead
+      console.warn(`Failed to get npm data for ${packageName}.`, err instanceof Error ? err.message : err);
       return undefined;
     }
   }));

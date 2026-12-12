@@ -22,7 +22,7 @@ afterEach(() => {
 
 it("should get download counts", async () => {
   fakeNpm(fakePackages);
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const counts = await getNpmDownloadCounts(packageNames);
   expect(counts.get("@fake/scoped")).toEqual(10);
   expect(counts.get("fake-unscoped")).toEqual(0);
@@ -33,7 +33,7 @@ it("should get download counts", async () => {
 
 it("should get latest versions", async () => {
   fakeNpm(fakePackages);
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const versions = await getNpmLatestVersions(packageNames);
   expect(versions.get("@fake/scoped")).toEqual("1.2.3");
   expect(versions.get("fake-unscoped")).toEqual("0.1.0");
@@ -43,7 +43,7 @@ it("should get latest versions", async () => {
 
 it("should not let a package name walk out of the registry url", async () => {
   const requestedUrls = fakeNpm();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   // the name is what gets interpolated into the request url, so a segment that
   // is only dots has to be rejected before it becomes a path traversal
   const versions = await getNpmLatestVersions(["..", ".", "...", "@scope/..", "../typescript"]);

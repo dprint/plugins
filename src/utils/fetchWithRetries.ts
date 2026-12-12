@@ -22,7 +22,8 @@ export async function fetchWithRetries(
     if (delayMs > MAX_RETRY_AFTER_MS) {
       return response;
     }
-    console.error(`Fetch attempt ${i + 1} failed: ${response.status} for ${url}`);
+    // a warning, since the request is tried again
+    console.warn(`Fetch attempt ${i + 1} failed: ${response.status} for ${url}`);
     // the body is never read, so release it before waiting
     await response.body?.cancel();
     await delay(delayMs, init?.signal);
