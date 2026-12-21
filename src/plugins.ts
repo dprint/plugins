@@ -40,6 +40,7 @@ const KNOWN_DPRINT_PLUGIN_REPOS = new Set([
   "dprint/dprint-plugin-prettier",
   "dprint/dprint-plugin-roslyn",
   "dprint/dprint-plugin-rustfmt",
+  "dprint/dprint-plugin-apfmt",
   "dprint/dprint-plugin-yapf",
   "dprint/dprint-plugin-exec",
   "dprint/dprint-plugin-sql",

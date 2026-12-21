@@ -352,6 +352,27 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-apfmt",
+      "displayName": "apfmt",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-apfmt",
+      "description": "apfmt (Rust) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/apfmt/",
+      "npm": {
+        "name": "@dprint/apfmt"
+      },
+      "selected": false,
+      "neverPreselect": true,
+      "configKey": "apfmt",
+      "keywords": [
+        "rust",
+        "apfmt"
+      ],
+      "fileExtensions": [
+        "rs"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-jupyter",
       "displayName": "jupyter",
       "repoUrl": "https://github.com/dprint/dprint-plugin-jupyter",
