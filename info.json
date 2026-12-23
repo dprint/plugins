@@ -252,6 +252,25 @@
       "configExcludes": []
     },
     {
+      "name": "dprint-plugin-blood",
+      "displayName": "blood",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-blood",
+      "description": "Blood code formatter.",
+      "website": "https://dprint.dev/plugins/blood/",
+      "npm": {
+        "name": "@dprint/blood"
+      },
+      "selected": false,
+      "configKey": "blood",
+      "keywords": [
+        "blood"
+      ],
+      "fileExtensions": [
+        "blood"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-biome",
       "displayName": "biome",
       "repoUrl": "https://github.com/dprint/dprint-plugin-biome",
