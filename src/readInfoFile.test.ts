@@ -81,6 +81,35 @@ it("should use what the plugin's schema says about it over info.json", () => {
   });
 });
 
+it("should prefer info.json's displayName over the schema's", () => {
+  const result = toPluginData(
+    { name: "dprint-plugin-blood", displayName: "blood" },
+    info,
+    createSources(),
+    { displayName: "dprint-plugin-blood", description: "New." },
+  );
+  expect(result.displayName).toEqual("blood");
+  expect(result.description).toEqual("New.");
+
+  // community plugins keep their org-qualified displayName
+  const community = toPluginData(
+    { name: "dprint_plugin_malva", displayName: "g-plane/malva" },
+    info,
+    createSources(),
+    { displayName: "malva" },
+  );
+  expect(community.displayName).toEqual("g-plane/malva");
+
+  // falls back to the schema's displayName when info.json omits it
+  const fallback = toPluginData(
+    { name: "dprint-plugin-test" },
+    info,
+    createSources(),
+    { displayName: "test" },
+  );
+  expect(fallback.displayName).toEqual("test");
+});
+
 const previous = {
   name: "t",
   url: "https://plugins.dprint.dev/test-0.9.0.wasm",

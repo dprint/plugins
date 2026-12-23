@@ -1027,7 +1027,7 @@
     },
     {
       "name": "dprint-plugin-fantomas",
-      "displayName": "dprint-plugin-fantomas",
+      "displayName": "fantomas",
       "repoUrl": "https://github.com/dprint/dprint-plugin-fantomas",
       "description": "F# code formatter (Fantomas).",
       "website": "https://dprint.dev/plugins/fantomas/",
@@ -1355,7 +1355,7 @@
     },
     {
       "name": "dprint-plugin-buildifier",
-      "displayName": "dprint-plugin-buildifier",
+      "displayName": "buildifier",
       "repoUrl": "https://github.com/dprint/dprint-plugin-buildifier",
       "description": "buildifier (Bazel/Starlark) wrapper plugin.",
       "website": "https://dprint.dev/plugins/buildifier/",
@@ -1385,7 +1385,7 @@
     },
     {
       "name": "dprint-plugin-wat",
-      "displayName": "dprint-plugin-wat",
+      "displayName": "wat",
       "repoUrl": "https://github.com/dprint/dprint-plugin-wat",
       "description": "wat_formatter (WebAssembly Text Format) wrapper plugin.",
       "website": "https://dprint.dev/plugins/wat/",
