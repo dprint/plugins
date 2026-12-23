@@ -37,3 +37,16 @@ it("should leave out what isn't plugin info", () => {
   // not from the prototype
   expect(readSchemaPluginInfo(JSON.parse(`{ "x-plugin": { "constructor": "a" } }`))).toEqual({});
 });
+
+it("should strip the dprint-plugin- prefix from displayName", () => {
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "dprint-plugin-blood" } }))
+    .toEqual({ displayName: "blood" });
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "jakebailey/dprint-plugin-gofumpt" } }))
+    .toEqual({ displayName: "jakebailey/gofumpt" });
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "g-plane/malva" } }))
+    .toEqual({ displayName: "g-plane/malva" });
+  // empty or prefix-only values are omitted
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "" } })).toEqual({});
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "dprint-plugin-" } })).toEqual({});
+  expect(readSchemaPluginInfo({ "x-plugin": { displayName: "org/dprint-plugin-" } })).toEqual({});
+});

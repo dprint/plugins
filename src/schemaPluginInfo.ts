@@ -20,7 +20,7 @@ export interface SchemaPluginInfo {
   configItems?: PluginConfigItem[];
 }
 
-const stringProperties = ["displayName", "description", "configKey"] as const;
+const stringProperties = ["description", "configKey"] as const;
 const arrayProperties = ["keywords", "fileExtensions", "fileNames", "configExcludes"] as const;
 
 // a release's schema doesn't change, so what it says is kept while the isolate
@@ -61,6 +61,13 @@ export function readSchemaPluginInfo(schema: unknown): SchemaPluginInfo | undefi
     return undefined;
   }
   const result: SchemaPluginInfo = {};
+  const displayName = getObjectProperty(info, "displayName");
+  if (typeof displayName === "string") {
+    const normalized = normalizeDisplayName(displayName);
+    if (normalized != null) {
+      result.displayName = normalized;
+    }
+  }
   for (const name of stringProperties) {
     const value = getObjectProperty(info, name);
     if (typeof value === "string") {
@@ -108,6 +115,13 @@ async function fetchSchemaText(githubUrl: string, ctx?: ExecutionContext) {
     await r2Promise;
   }
   return new TextDecoder().decode(body);
+}
+
+// a plugin's schema may put its repo name in displayName (ex. `dprint-plugin-foo`),
+// whereas the registry displays the short name used with `dprint add`
+function normalizeDisplayName(displayName: string) {
+  const normalized = displayName.replace(/(^|\/)dprint-plugin-/, "$1");
+  return normalized.length > 0 && !normalized.endsWith("/") ? normalized : undefined;
 }
 
 // the cli reads an item's extensions and merges its config into the plugin's

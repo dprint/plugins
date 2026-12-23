@@ -21,6 +21,7 @@ it("getPluginRepo", () => {
 it("info.json entries should have a display name and say what repo they're published from", () => {
   for (const plugin of infoJson.latest) {
     expect(plugin.displayName, plugin.name).toBeTruthy();
+    expect(plugin.displayName, plugin.name).not.toMatch(/(?:^|\/)dprint-plugin-/);
     expect(plugin.repoUrl, plugin.name).toMatch(/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/);
   }
 });

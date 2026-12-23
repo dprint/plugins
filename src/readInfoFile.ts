@@ -216,13 +216,14 @@ export interface ResolvedSources {
 
 /**
  * Merges an info.json entry with what the build resolved for it, where what
- * the plugin's schema says about itself replaces what info.json declares.
+ * the plugin's schema says about itself replaces what info.json declares
+ * (except `displayName`, where info.json takes precedence when set).
  * What couldn't be looked up (ex. npm rate limiting the requests) comes from
  * the plugin's entry in the previous build, when there is one. Exported
  * because this is what decides the shape of the served info.json.
  */
 export function toPluginData(
-  plugin: { name: string; npm?: PluginNpmInfo },
+  plugin: { name: string; displayName?: string; npm?: PluginNpmInfo },
   info: PluginReleaseInfo,
   sources: ResolvedSources,
   schemaInfo?: SchemaPluginInfo,
@@ -233,9 +234,11 @@ export function toPluginData(
   const npmVersion = npm == null ? undefined : sources.npmVersions.get(npm.name) ?? previous?.npm?.version;
   const npmDownloads = npm == null ? 0 : sources.npmDownloadCounts.get(npm.name);
   const isMissingDownloads = sources.downloadCounts == null || npmDownloads == null;
+  const displayName = plugin.displayName ?? schemaInfo?.displayName;
   return {
     ...plugin,
     ...schemaInfo,
+    ...(displayName != null ? { displayName } : {}),
     version: info.version,
     url: info.url,
     repoUrl: info.repoUrl,
