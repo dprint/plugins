@@ -36,6 +36,69 @@ it("LruCache - keeps only most recent", () => {
   expect(cache.get(2)).toEqual(2);
 });
 
+it("LruCache - enforces maxBytes across entries", () => {
+  const cache = new LruCache<string, Uint8Array>({
+    size: 10,
+    maxBytes: 10,
+    sizeOf: (v) => v.byteLength,
+  });
+
+  cache.set("a", new Uint8Array(6));
+  cache.set("b", new Uint8Array(4));
+  expect(cache.totalBytes).toEqual(10);
+  expect(cache.get("a")?.byteLength).toEqual(6);
+
+  // inserting 4 bytes evicts LRU ("b", since "a" was touched), leaving "a" (6) + "c" (4) = 10
+  cache.set("c", new Uint8Array(4));
+  expect(cache.get("b")).toEqual(undefined);
+  expect(cache.get("a")?.byteLength).toEqual(6);
+  expect(cache.get("c")?.byteLength).toEqual(4);
+  expect(cache.totalBytes).toEqual(10);
+
+  // updating an existing entry to a larger size evicts other entries to stay within maxBytes
+  cache.set("c", new Uint8Array(8));
+  expect(cache.get("a")).toEqual(undefined);
+  expect(cache.get("c")?.byteLength).toEqual(8);
+  expect(cache.totalBytes).toEqual(8);
+
+  // single entry larger than maxBytes is not cached (and removes any previous entry for that key)
+  cache.set("c", new Uint8Array(11));
+  expect(cache.get("c")).toEqual(undefined);
+  expect(cache.totalBytes).toEqual(0);
+});
+
+it("LruCache - preserves linked-list integrity across moveToFront, remove, and repeated evictions", () => {
+  const cache = new LruCache<string, Uint8Array>({
+    size: 5,
+    maxBytes: 10,
+    sizeOf: (v) => v.byteLength,
+  });
+
+  // regression for stale prev/next pointers after moveToFront + eviction
+  cache.set("a", new Uint8Array(4));
+  cache.set("b", new Uint8Array(4));
+  cache.set("a", new Uint8Array(8)); // moves "a" to front, evicts "b"
+  expect(cache.get("b")).toEqual(undefined);
+  expect(cache.totalBytes).toEqual(8);
+
+  cache.set("c", new Uint8Array(6)); // evicts "a"
+  expect(cache.get("a")).toEqual(undefined);
+  expect(cache.totalBytes).toEqual(6);
+
+  cache.set("d", new Uint8Array(6)); // evicts "c"
+  expect(cache.get("c")).toEqual(undefined);
+  expect(cache.get("d")?.byteLength).toEqual(6);
+  expect(cache.totalBytes).toEqual(6);
+
+  // get() moves non-head to front, then remove() cleanly clears head
+  cache.set("e", new Uint8Array(4));
+  expect(cache.get("d")?.byteLength).toEqual(6);
+  cache.remove("d");
+  expect(cache.get("d")).toEqual(undefined);
+  expect(cache.get("e")?.byteLength).toEqual(4);
+  expect(cache.totalBytes).toEqual(4);
+});
+
 it("LruCacheWithExpiry - expires values after a time", async () => {
   let currentTime = 0;
   const cache = new LruCacheWithExpiry({

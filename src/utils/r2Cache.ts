@@ -9,7 +9,7 @@ function toR2Key(githubUrl: string) {
   return githubUrl;
 }
 
-function isLatestUrl(githubUrl: string) {
+export function isLatestUrl(githubUrl: string) {
   return githubUrl.includes("/releases/latest/");
 }
 
@@ -25,8 +25,15 @@ export async function r2Get(githubUrl: string): Promise<R2ObjectBody | null> {
   }
 }
 
-export async function r2Put(githubUrl: string, body: ArrayBuffer, contentType: string): Promise<void> {
+export async function r2Put(
+  githubUrl: string,
+  body: ArrayBuffer | ReadableStream,
+  contentType: string,
+  onError?: () => void,
+): Promise<void> {
   if (isLatestUrl(githubUrl)) {
+    onError?.();
+    await cancelIfStream(body);
     return;
   }
   try {
@@ -35,5 +42,13 @@ export async function r2Put(githubUrl: string, body: ArrayBuffer, contentType: s
     });
   } catch (err) {
     console.warn("R2 put error:", err);
+    onError?.();
+    await cancelIfStream(body);
+  }
+}
+
+async function cancelIfStream(body: ArrayBuffer | ReadableStream) {
+  if (body instanceof ReadableStream && !body.locked) {
+    await body.cancel().catch(() => {});
   }
 }
