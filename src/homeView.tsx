@@ -112,14 +112,27 @@ function pluginSearchText(plugin: PluginData) {
     plugin.configKey,
     plugin.repoUrl,
     plugin.website,
-    ...(plugin.keywords ?? []),
-    ...(plugin.fileExtensions ?? []),
-    ...(plugin.fileNames ?? []),
+    ...stringItems(plugin.keywords),
+    ...stringItems(plugin.fileExtensions),
+    ...stringItems(plugin.fileNames),
   ];
-  for (const item of plugin.configItems ?? []) {
-    parts.push(...(item.match?.fileExtensions ?? []));
-    for (const command of item.config?.commands ?? []) {
-      parts.push(command.command, ...(command.exts ?? []));
+  if (Array.isArray(plugin.configItems)) {
+    for (const item of plugin.configItems) {
+      if (item == null || typeof item !== "object") {
+        continue;
+      }
+      parts.push(...stringItems(item.match?.fileExtensions));
+      if (Array.isArray(item.config?.commands)) {
+        for (const command of item.config.commands) {
+          if (command == null || typeof command !== "object") {
+            continue;
+          }
+          if (typeof command.command === "string") {
+            parts.push(command.command);
+          }
+          parts.push(...stringItems(command.exts));
+        }
+      }
     }
   }
   return parts.filter(Boolean).join(" ").toLowerCase();
@@ -238,4 +251,8 @@ function renderPluginLinks(plugin: PluginData) {
         : null}
     </div>
   );
+}
+
+function stringItems(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
