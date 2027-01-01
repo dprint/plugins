@@ -1663,6 +1663,23 @@
       ]
     },
     {
+      "name": "jolt_fmt_dprint",
+      "displayName": "sargunv/jolt",
+      "repoUrl": "https://github.com/sargunv/jolt",
+      "description": "Java code formatter (Jolt).",
+      "website": "https://code.sargunv.dev/jolt/",
+      "selected": false,
+      "configKey": "jolt",
+      "keywords": [
+        "java",
+        "jolt"
+      ],
+      "fileExtensions": [
+        "java"
+      ],
+      "configExcludes": []
+    },
+    {
       "name": "dprint-plugin-google-java-format",
       "displayName": "google-java-format",
       "repoUrl": "https://github.com/dprint/dprint-plugin-google-java-format",

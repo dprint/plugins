@@ -94,6 +94,7 @@ const KNOWN_NON_PREFIXED_REPOS = new Set([
   "bartlomieju/lax-sql",
   "sargunv/dprint-clang-format",
   "sargunv/dprint-cmakefmt",
+  "sargunv/jolt",
   "cmakefmt/cmakefmt",
   "azais-corentin/cmakefmt",
 ]);
@@ -111,6 +112,9 @@ const RELEASE_ASSET_NAMES = new Map<string, Record<string, string>>([
   }],
   ["azais-corentin/cmakefmt", {
     "plugin.wasm": "cmakefmt-dprint.wasm",
+  }],
+  ["sargunv/jolt", {
+    "schema.json": "dprint-schema.json",
   }],
 ]);
 
@@ -134,6 +138,7 @@ const LATEST_JSON_REDIRECTS = new Map<string, string>([
   ["dprint/markup_fmt", "g-plane/markup_fmt"],
   ["dprint/pretty_yaml", "g-plane/pretty_yaml"],
   ["dprint/pretty_graphql", "g-plane/pretty_graphql"],
+  ["dprint/jolt", "sargunv/jolt"],
 ]);
 
 /** The npm package a plugin is distributed as. */
