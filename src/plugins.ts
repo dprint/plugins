@@ -125,6 +125,15 @@ const DEPRECATED_REPOS = new Map<string, string>([
   ["kachick/dprint-plugin-typstyle", replacedMessage("kachick/typstyle", "typstyle")],
 ]);
 
+// curated latest.json redirects so selected community plugins can be added
+// with a bare `dprint add <name>` (which requests `dprint/<name>/latest.json`)
+const LATEST_JSON_REDIRECTS = new Map<string, string>([
+  ["dprint/malva", "g-plane/malva"],
+  ["dprint/markup_fmt", "g-plane/markup_fmt"],
+  ["dprint/pretty_yaml", "g-plane/pretty_yaml"],
+  ["dprint/pretty_graphql", "g-plane/pretty_graphql"],
+]);
+
 /** The npm package a plugin is distributed as. */
 export interface PluginNpmInfo {
   name: string;
@@ -198,20 +207,37 @@ export async function tryResolveSchemaUrl(url: URL) {
   return result?.githubUrl;
 }
 
+export type LatestJsonResult =
+  | 404
+  | { redirect: string }
+  | {
+    schemaVersion: 1;
+    url: string;
+    version: string;
+    checksum: string | undefined;
+    npm: PluginNpmInfo | undefined;
+    deprecated: string | undefined;
+  };
+
 const userLatestPattern = new URLPattern({
   pathname: `/${userRepoPattern}/latest.json`,
 });
-export async function tryResolveLatestJson(url: URL) {
+export async function tryResolveLatestJson(url: URL): Promise<LatestJsonResult | undefined> {
   const result = userLatestPattern.exec(url);
   if (!result) {
     return undefined;
   }
   // `dprint add <plugin-name>` asks for `dprint/<plugin-name>`, which only
-  // resolves to the dprint org. community plugins are added as `username/repo`
-  // even when their info.json name differs, so a community plugin can't claim
-  // a bare name (ex. `cmakefmt` is the name of more than one CMake formatter)
+  // resolves to the dprint org (or an explicit entry in LATEST_JSON_REDIRECTS).
+  // community plugins are otherwise added as `username/repo` even when their
+  // info.json name differs, so a community plugin can't claim a bare name
+  // (ex. `cmakefmt` is the name of more than one CMake formatter)
   const username = result.pathname.groups[0]!;
   const shortRepoName = result.pathname.groups[1]!;
+  const redirectTarget = LATEST_JSON_REDIRECTS.get(`${username}/${shortRepoName}`.toLowerCase());
+  if (redirectTarget != null) {
+    return { redirect: `${url.origin}/${redirectTarget}/latest.json` };
+  }
   const latestInfo = await getLatestInfo(username, shortRepoName, url.origin);
   if (latestInfo == null) {
     return 404;

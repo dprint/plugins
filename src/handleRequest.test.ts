@@ -398,6 +398,20 @@ it("should redirect non-allowed org asset to GitHub", async () => {
   expect(response.headers.get("access-control-allow-origin")).toEqual("https://dprint.dev");
 });
 
+it("should redirect curated bare latest.json names to community plugins", async () => {
+  const { handleRequest } = createRequestHandler();
+  for (const name of ["malva", "markup_fmt", "pretty_yaml", "pretty_graphql"]) {
+    const response = await handleRequest(
+      new Request(`https://plugins.dprint.dev/dprint/${name}/latest.json`),
+    );
+    expect(response.status).toEqual(302);
+    expect(response.headers.get("location")).toEqual(
+      `https://plugins.dprint.dev/g-plane/${name}/latest.json`,
+    );
+    expect(response.headers.get("access-control-allow-origin")).toEqual("https://dprint.dev");
+  }
+});
+
 it("should return 404 for asset not found", async () => {
   const { handleRequest } = createRequestHandler();
   const response = await handleRequest(
