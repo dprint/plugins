@@ -223,10 +223,11 @@ const APPROVED_ASSET_REPOS = new Set([
 ]);
 
 export function isAssetAllowedRepo(username: string, repo: string) {
-  if (username === "dprint") {
+  const lowerUsername = username.toLowerCase();
+  if (lowerUsername === "dprint") {
     return true;
   }
-  return APPROVED_ASSET_REPOS.has(`${username}/${repo}`);
+  return APPROVED_ASSET_REPOS.has(`${lowerUsername}/${repo.toLowerCase()}`);
 }
 
 const assetNamePattern = "([A-Za-z0-9\\-\\._]+)";
@@ -239,8 +240,8 @@ export function tryResolveAssetUrl(url: URL): { githubUrl: string; shouldCache: 
   if (!result) {
     return undefined;
   }
-  const username = result.pathname.groups[0]!;
-  const repo = result.pathname.groups[1]!;
+  const username = result.pathname.groups[0]!.toLowerCase();
+  const repo = result.pathname.groups[1]!.toLowerCase();
   const tag = result.pathname.groups[2]!;
   const assetName = result.pathname.groups[3]!;
   const githubUrl = `https://github.com/${username}/${repo}/releases/download/${tag}/${assetName}`;
@@ -292,9 +293,9 @@ export async function tryResolveLatestJson(url: URL): Promise<LatestJsonResult |
   // community plugins are otherwise added as `username/repo` even when their
   // info.json name differs, so a community plugin can't claim a bare name
   // (ex. `cmakefmt` is the name of more than one CMake formatter)
-  const username = result.pathname.groups[0]!;
-  const shortRepoName = result.pathname.groups[1]!;
-  const redirectTarget = LATEST_JSON_REDIRECTS.get(`${username}/${shortRepoName}`.toLowerCase());
+  const username = result.pathname.groups[0]!.toLowerCase();
+  const shortRepoName = result.pathname.groups[1]!.toLowerCase();
+  const redirectTarget = LATEST_JSON_REDIRECTS.get(`${username}/${shortRepoName}`);
   if (redirectTarget != null) {
     return { redirect: `${url.origin}/${redirectTarget}/latest.json` };
   }
@@ -318,7 +319,8 @@ export async function tryResolveLatestJson(url: URL): Promise<LatestJsonResult |
 }
 
 export async function getLatestInfo(username: string, repoName: string, origin: string) {
-  repoName = await getFullRepoName(username, repoName);
+  username = username.toLowerCase();
+  repoName = await getFullRepoName(username, repoName.toLowerCase());
   const releaseInfo = await getLatestReleaseInfo(
     username,
     repoName,
@@ -364,7 +366,7 @@ function dprintPluginTagPatternMapper(
 ): PluginUrlResult | undefined {
   const result = pattern.exec(url);
   if (result) {
-    const pluginShortName = result.pathname.groups[0]!;
+    const pluginShortName = result.pathname.groups[0]!.toLowerCase();
     const tag = result.pathname.groups[1]!;
     const repo = `dprint-plugin-${pluginShortName}`;
     const githubUrl = tag === "latest"
@@ -382,8 +384,8 @@ async function userRepoTagPatternMapper(
 ): Promise<PluginUrlResult | undefined> {
   const result = pattern.exec(url);
   if (result) {
-    const username = result.pathname.groups[0]!;
-    const repo = await getFullRepoName(username, result.pathname.groups[1]!);
+    const username = result.pathname.groups[0]!.toLowerCase();
+    const repo = await getFullRepoName(username, result.pathname.groups[1]!.toLowerCase());
     fileName = getReleaseAssetName(username, repo, fileName);
     const tag = result.pathname.groups[2]!;
     const githubUrl = tag === "latest"
@@ -401,34 +403,37 @@ function buildNpmPackagesByRepo() {
       continue;
     }
     const { username, repoName } = getPluginRepo(plugin);
-    const shortName = repoName.replace(/^dprint-plugin-/, "");
-    result.set(`${username}/${shortName}`, plugin.npm);
-    result.set(`${username}/dprint-plugin-${shortName}`, plugin.npm);
+    const lowerUser = username.toLowerCase();
+    const shortName = repoName.toLowerCase().replace(/^dprint-plugin-/, "");
+    result.set(`${lowerUser}/${shortName}`, plugin.npm);
+    result.set(`${lowerUser}/dprint-plugin-${shortName}`, plugin.npm);
   }
   return result;
 }
 
 function getReleaseAssetName(username: string, repoName: string, fileName: string) {
-  return RELEASE_ASSET_NAMES.get(`${username}/${repoName}`)?.[fileName] ?? fileName;
+  return RELEASE_ASSET_NAMES.get(`${username}/${repoName}`.toLowerCase())?.[fileName] ?? fileName;
 }
 
 async function getFullRepoName(username: string, repoName: string) {
-  if (repoName.startsWith("dprint-plugin-")) {
-    return repoName;
+  const lowerUser = username.toLowerCase();
+  const lowerRepo = repoName.toLowerCase();
+  if (lowerRepo.startsWith("dprint-plugin-")) {
+    return lowerRepo;
   }
-  const fullName = `dprint-plugin-${repoName}`;
-  const nonPrefixedKey = `${username}/${repoName}`.toLowerCase();
+  const fullName = `dprint-plugin-${lowerRepo}`;
+  const nonPrefixedKey = `${lowerUser}/${lowerRepo}`;
   if (KNOWN_NON_PREFIXED_REPOS.has(nonPrefixedKey) || INFO_JSON_REPOS.has(nonPrefixedKey)) {
-    return repoName;
+    return lowerRepo;
   }
-  const prefixedKey = `${username}/${fullName}`.toLowerCase();
+  const prefixedKey = `${lowerUser}/${fullName}`;
   if (KNOWN_DPRINT_PLUGIN_REPOS.has(prefixedKey) || INFO_JSON_REPOS.has(prefixedKey)) {
     return fullName;
   }
-  if (await checkGithubRepoExists(username, fullName)) {
+  if (await checkGithubRepoExists(lowerUser, fullName)) {
     return fullName;
   } else {
-    return repoName;
+    return lowerRepo;
   }
 }
 

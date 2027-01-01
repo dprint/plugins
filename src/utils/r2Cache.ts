@@ -4,7 +4,16 @@ const GITHUB_PREFIX = "https://github.com/";
 
 function toR2Key(githubUrl: string) {
   if (githubUrl.startsWith(GITHUB_PREFIX)) {
-    return githubUrl.slice(GITHUB_PREFIX.length);
+    const rest = githubUrl.slice(GITHUB_PREFIX.length);
+    // GitHub owner and repo names are case-insensitive, while release tags and
+    // asset names are case-sensitive
+    const parts = rest.split("/");
+    if (parts.length >= 2) {
+      parts[0] = parts[0]!.toLowerCase();
+      parts[1] = parts[1]!.toLowerCase();
+      return parts.join("/");
+    }
+    return rest;
   }
   return githubUrl;
 }
