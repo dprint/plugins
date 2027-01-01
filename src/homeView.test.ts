@@ -100,3 +100,14 @@ it("should list plugins by their display name", () => {
   const names = [...html.matchAll(/<span class="name-text">([^<]*)<\/span>/g)].map((m) => m[1]);
   expect(names).toEqual(["g-plane/malva", "dprint-plugin-cached"]);
 });
+
+it("should tolerate malformed cached configItems without throwing", () => {
+  const malformed = createPlugin({
+    configItems: [
+      { match: { fileExtensions: ["sh"] }, config: { commands: "not-an-array" as any } },
+      { match: { fileExtensions: ["js"] }, config: { commands: [null as any, { command: "fmt", exts: 123 as any }] } },
+    ],
+  });
+  const html = renderHomeHtml({ latest: [malformed] });
+  expect(html).toContain("dprint-plugin-test");
+});
