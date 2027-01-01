@@ -166,7 +166,7 @@ async function fetchSchemaText(githubUrl: string, ctx?: ExecutionContext) {
     }
     return {
       body,
-      contentType: response.headers.get("content-type") ?? "application/json",
+      contentType: "application/json; charset=utf-8",
     };
   }, SCHEMA_FETCH_TIMEOUT_MS);
   if (fetched == null) {

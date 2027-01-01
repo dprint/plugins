@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { renderHome } from "./home.jsx";
+import { homeScript } from "./homeScript.js";
 import oldMappings from "./old_redirects.json" with { type: "json" };
 import {
   isAssetAllowedRepo,
@@ -41,6 +42,30 @@ const CACHE_CONTROL_PRIVATE_NO_STORE = "private, no-store";
 const DEFAULT_CORS_ORIGIN = "https://dprint.dev";
 const CANONICAL_ORIGIN = "https://plugins.dprint.dev";
 
+const ASSET_CSP = "sandbox";
+const HOME_CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com",
+  "img-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const HOME_SECURITY_HEADERS = {
+  "content-security-policy": HOME_CSP,
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-content-type-options": "nosniff",
+};
+
+const ASSET_SECURITY_HEADERS = {
+  "content-security-policy": ASSET_CSP,
+  "x-content-type-options": "nosniff",
+};
+
 interface ServeOptions {
   trusted: boolean;
   shouldCacheR2: boolean;
@@ -61,6 +86,7 @@ interface FetchBodyResult {
 const contentTypes = {
   css: "text/css; charset=utf-8",
   html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
   json: "application/json; charset=utf-8",
   plain: "text/plain; charset=utf-8",
   wasm: "application/wasm",
@@ -68,10 +94,10 @@ const contentTypes = {
 };
 
 export function createRequestHandler() {
-  const memoryCache = new LruCache<string, { body: ArrayBuffer; contentType: string }>({
+  const memoryCache = new LruCache<string, ArrayBuffer>({
     size: 50,
     maxBytes: MAX_MEM_CACHE_TOTAL_BYTES,
-    sizeOf: (entry) => entry.body.byteLength,
+    sizeOf: (body) => body.byteLength,
   });
   const inFlightFetches = new Map<string, Promise<FetchBodyResult>>();
   const fallbackClock = new RealClock();
@@ -98,11 +124,14 @@ export function createRequestHandler() {
       }
       if (request.method === "HEAD" && response.body != null) {
         await response.body.cancel().catch(() => {});
-        return new Response(null, {
+        response = new Response(null, {
           status: response.status,
           statusText: response.statusText,
           headers: response.headers,
         });
+      }
+      if (!response.headers.has("x-content-type-options")) {
+        response.headers.set("x-content-type-options", "nosniff");
       }
       return response;
     },
@@ -213,6 +242,7 @@ export function createRequestHandler() {
             headers: {
               "content-type": contentTypes.plain,
               "cache-control": CACHE_CONTROL_NOT_FOUND,
+              "x-content-type-options": "nosniff",
             },
           }),
           ctx,
@@ -267,9 +297,19 @@ export function createRequestHandler() {
       });
     }
 
+    if (url.pathname === "/home.js") {
+      return new Response(homeScript, {
+        headers: {
+          "content-type": contentTypes.js,
+          "cache-control": CACHE_CONTROL_STATIC,
+        },
+        status: 200,
+      });
+    }
+
     if (url.pathname === "/") {
       const homeCacheKey = getEdgeCacheKey(canonicalOrigin, url.pathname);
-      const edgeHit = await matchEdgeCache(request, homeCacheKey, false);
+      const edgeHit = await matchEdgeCache(request, homeCacheKey, false, undefined, HOME_SECURITY_HEADERS);
       if (edgeHit != null) {
         return edgeHit;
       }
@@ -277,6 +317,7 @@ export function createRequestHandler() {
         const headers = {
           "content-type": contentTypes.html,
           "cache-control": CACHE_CONTROL_DYNAMIC,
+          ...HOME_SECURITY_HEADERS,
         };
         await putEdgeCache(request, homeCacheKey, new Response(home, { headers, status: 200 }), ctx);
         return new Response(home, { headers, status: 200 });
@@ -304,15 +345,16 @@ export function createRequestHandler() {
     options: ServeOptions,
     ctx?: ExecutionContext,
   ) {
+    const safeContentType = options.contentType ?? contentTypeForUrl(githubUrl);
     // key edge cache on canonical githubUrl so owner/repo casing and short/full
     // aliases share a single cached entry
     const cacheKey = getEdgeCacheKey(canonicalOrigin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
     if (request.method === "HEAD") {
-      return servePluginHead(request, cacheKey, githubUrl, options);
+      return servePluginHead(request, cacheKey, githubUrl, options, safeContentType);
     }
     const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
-      const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
+      const edgeHit = await matchEdgeCache(request, cacheKey, true, safeContentType, ASSET_SECURITY_HEADERS);
       if (edgeHit != null) {
         if (request.method === "GET" && edgeHit.status === 200 && options.trusted) {
           trackPluginDownloadForGithubUrl(githubUrl);
@@ -321,7 +363,7 @@ export function createRequestHandler() {
       }
     }
 
-    const result = await resolveBodyWithMemoryCache(githubUrl, options, ctx);
+    const result = await resolveBodyWithMemoryCache(githubUrl, options, safeContentType, ctx);
     if (request.method === "GET" && result.status === 200 && options.trusted) {
       trackPluginDownloadForGithubUrl(githubUrl);
     }
@@ -343,6 +385,7 @@ export function createRequestHandler() {
           "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
           "Vary": "Origin",
           "cache-control": cacheControl,
+          ...ASSET_SECURITY_HEADERS,
         },
         status: result.status,
       });
@@ -355,6 +398,7 @@ export function createRequestHandler() {
         "Access-Control-Allow-Origin": allowOrigin,
         "Vary": "Origin",
         "cache-control": responseCacheControl,
+        ...ASSET_SECURITY_HEADERS,
       },
       status: result.status,
     });
@@ -365,6 +409,7 @@ export function createRequestHandler() {
     cacheKey: Request,
     githubUrl: string,
     options: ServeOptions,
+    safeContentType: string,
   ) {
     const allowOrigin = getAccessControlAllowOrigin(request);
     if (options.trusted) {
@@ -372,8 +417,8 @@ export function createRequestHandler() {
       if (cached != null) {
         return createPluginHeadResponse(
           200,
-          options.contentType ?? cached.contentType,
-          cached.body.byteLength,
+          safeContentType,
+          cached.byteLength,
           githubUrl,
           options,
           allowOrigin,
@@ -381,7 +426,7 @@ export function createRequestHandler() {
       }
     }
 
-    const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
+    const edgeHit = await matchEdgeCache(request, cacheKey, true, safeContentType, ASSET_SECURITY_HEADERS);
     if (edgeHit != null) {
       return edgeHit;
     }
@@ -389,8 +434,7 @@ export function createRequestHandler() {
     if (options.shouldCacheR2) {
       const r2Object = await r2Head(githubUrl);
       if (r2Object != null) {
-        const contentType = options.contentType ?? r2Object.httpMetadata?.contentType ?? contentTypeForUrl(githubUrl);
-        return createPluginHeadResponse(200, contentType, r2Object.size, githubUrl, options, allowOrigin);
+        return createPluginHeadResponse(200, safeContentType, r2Object.size, githubUrl, options, allowOrigin);
       }
     }
 
@@ -417,13 +461,13 @@ export function createRequestHandler() {
       return createPluginHeadResponse(413, contentTypes.plain, undefined, githubUrl, options, allowOrigin);
     }
 
-    const contentType = options.contentType ?? response.headers.get("content-type") ?? contentTypeForUrl(githubUrl);
-    return createPluginHeadResponse(200, contentType, contentLength, githubUrl, options, allowOrigin);
+    return createPluginHeadResponse(200, safeContentType, contentLength, githubUrl, options, allowOrigin);
   }
 
   async function resolveBodyWithMemoryCache(
     githubUrl: string,
     options: ServeOptions,
+    safeContentType: string,
     ctx?: ExecutionContext,
   ): Promise<FetchBodyResult> {
     // L1: in-memory cache (trusted entries only so untrusted repos cannot evict curated plugins)
@@ -431,9 +475,9 @@ export function createRequestHandler() {
       const cached = memoryCache.get(githubUrl);
       if (cached != null) {
         return {
-          body: cached.body,
+          body: cached,
           status: 200,
-          contentType: options.contentType ?? cached.contentType,
+          contentType: safeContentType,
         };
       }
     }
@@ -442,17 +486,16 @@ export function createRequestHandler() {
     let pending = inFlightFetches.get(cacheKey);
     const isInitiator = pending == null;
     if (pending == null) {
-      pending = fetchBody(githubUrl, options, ctx).finally(() => {
+      pending = fetchBody(githubUrl, options, safeContentType, ctx).finally(() => {
         inFlightFetches.delete(cacheKey);
       });
       inFlightFetches.set(cacheKey, pending);
     }
 
     const result = await pending;
-    const resolvedResult =
-      result.status === 200 && options.contentType != null && result.contentType !== options.contentType
-        ? { ...result, contentType: options.contentType }
-        : result;
+    const resolvedResult = result.status === 200 && result.contentType !== safeContentType
+      ? { ...result, contentType: safeContentType }
+      : result;
 
     if (
       options.trusted
@@ -460,13 +503,13 @@ export function createRequestHandler() {
       && resolvedResult.body instanceof ArrayBuffer
       && resolvedResult.body.byteLength <= MAX_MEM_CACHE_BODY_SIZE
     ) {
-      memoryCache.set(githubUrl, { body: resolvedResult.body, contentType: resolvedResult.contentType });
+      memoryCache.set(githubUrl, resolvedResult.body);
     }
 
     // ReadableStreams belong to the initiating request's I/O context and cannot be
     // shared across requests, so concurrent waiters perform their own fetch
     if (resolvedResult.body instanceof ReadableStream && !isInitiator) {
-      return await fetchBody(githubUrl, options, ctx);
+      return await fetchBody(githubUrl, options, safeContentType, ctx);
     }
 
     return resolvedResult;
@@ -475,6 +518,7 @@ export function createRequestHandler() {
   async function fetchBody(
     githubUrl: string,
     options: ServeOptions,
+    safeContentType: string,
     ctx?: ExecutionContext,
   ): Promise<FetchBodyResult> {
     const maxBodySize = options.trusted ? MAX_TRUSTED_BODY_SIZE : MAX_UNTRUSTED_BODY_SIZE;
@@ -483,12 +527,11 @@ export function createRequestHandler() {
     if (options.shouldCacheR2) {
       const r2Object = await r2Get(githubUrl);
       if (r2Object != null) {
-        const contentType = options.contentType ?? r2Object.httpMetadata?.contentType ?? contentTypeForUrl(githubUrl);
         if (r2Object.size <= MAX_MEM_CACHE_BODY_SIZE) {
-          return { body: await r2Object.arrayBuffer(), status: 200, contentType };
+          return { body: await r2Object.arrayBuffer(), status: 200, contentType: safeContentType };
         }
         // large — stream directly without buffering
-        return { body: r2Object.body, status: 200, contentType };
+        return { body: r2Object.body, status: 200, contentType: safeContentType };
       }
     }
 
@@ -510,7 +553,7 @@ export function createRequestHandler() {
       };
     }
 
-    const contentType = options.contentType ?? response.headers.get("content-type") ?? contentTypeForUrl(githubUrl);
+    const contentType = safeContentType;
     const hasContentEncoding = response.headers.has("content-encoding");
     const contentLength = hasContentEncoding
       ? undefined
@@ -621,6 +664,7 @@ function createRedirectResponsePair(request: Request, location: string, cacheCon
       "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
       "Vary": "Origin",
       "cache-control": cacheControl,
+      "x-content-type-options": "nosniff",
     },
   });
   return { response, cacheable };
@@ -677,6 +721,7 @@ function createJsonResponsePair(data: unknown, request: Request, cacheControl: s
       "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
       "Vary": "Origin, Accept",
       "cache-control": cacheControl,
+      "x-content-type-options": "nosniff",
     },
     status: 200,
   });
@@ -697,6 +742,7 @@ function createPluginHeadResponse(
     "Access-Control-Allow-Origin": allowOrigin,
     "Vary": "Origin",
     "cache-control": allowOrigin === DEFAULT_CORS_ORIGIN ? cacheControl : CACHE_CONTROL_PRIVATE_NO_STORE,
+    ...ASSET_SECURITY_HEADERS,
   };
   if (contentLength != null) {
     headers["content-length"] = String(contentLength);
@@ -798,6 +844,7 @@ async function matchEdgeCache(
   cacheKey: Request,
   includeCors: boolean,
   overrideContentType?: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<Response | undefined> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return undefined;
@@ -816,6 +863,11 @@ async function matchEdgeCache(
     const headers = new Headers(cached.headers);
     if (overrideContentType != null && cached.status === 200) {
       headers.set("content-type", overrideContentType);
+    }
+    if (extraHeaders != null) {
+      for (const [name, value] of Object.entries(extraHeaders)) {
+        headers.set(name, value);
+      }
     }
     if (allowOrigin != null && headers.has("Access-Control-Allow-Origin")) {
       headers.set("Access-Control-Allow-Origin", allowOrigin);
@@ -987,8 +1039,9 @@ function hasWasmMagicBytes(bytes: Uint8Array) {
 }
 
 function contentTypeForUrl(url: string) {
-  if (url.endsWith(".wasm")) return contentTypes.wasm;
-  if (url.endsWith(".json") || url.endsWith(".exe-plugin")) return contentTypes.json;
+  const lower = url.toLowerCase();
+  if (lower.endsWith(".wasm")) return contentTypes.wasm;
+  if (lower.endsWith(".json") || lower.endsWith(".exe-plugin")) return contentTypes.json;
   return contentTypes.octetStream;
 }
 
