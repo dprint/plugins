@@ -49,13 +49,44 @@ interface RateLimitState {
 
 let rateLimitState: RateLimitState | undefined;
 
+const MAX_USERNAME_LENGTH = 39;
+const MAX_REPO_LENGTH = 100;
+const MAX_TAG_LENGTH = 128;
+const MAX_ASSET_LENGTH = 255;
+
+export function isValidUsername(name: string) {
+  return name.length > 0 && name.length <= MAX_USERNAME_LENGTH && /^[A-Za-z0-9-]+$/.test(name);
+}
+
+export function isValidRepoName(name: string) {
+  return name.length > 0
+    && name.length <= MAX_REPO_LENGTH
+    && !/^\.+$/.test(name)
+    && /^[A-Za-z0-9._-]+$/.test(name);
+}
+
+export function isValidTagName(tag: string) {
+  // matches plugin URL tagPattern (no `-` so repo-tag splitting stays unambiguous)
+  return tag.length > 0
+    && tag.length <= MAX_TAG_LENGTH
+    && !/^\.+$/.test(tag)
+    && /^[A-Za-z0-9._]+$/.test(tag);
+}
+
+export function isValidAssetName(name: string) {
+  return name.length > 0
+    && name.length <= MAX_ASSET_LENGTH
+    && !/^\.+$/.test(name)
+    && /^[A-Za-z0-9._-]+$/.test(name);
+}
+
 export async function checkGithubRepoExists(
   username: string,
   repoName: string,
 ) {
   const lowerUser = username.toLowerCase();
   const lowerRepo = repoName.toLowerCase();
-  if (!validateName(lowerUser) || !validateName(lowerRepo)) {
+  if (!isValidUsername(lowerUser) || !isValidRepoName(lowerRepo)) {
     return false;
   }
 
@@ -89,7 +120,10 @@ export async function getLatestReleaseInfo(
   options?: GitHubRequestOptions,
 ) {
   const releases = await getReleasesData(username, repoName, options?.trusted ?? false);
-  const latest = releases?.find((release) => !release.draft && !release.prerelease);
+  if (!Array.isArray(releases)) {
+    return undefined;
+  }
+  const latest = releases.find((release) => !release.draft && !release.prerelease);
   return latest ? getReleaseInfo(latest, wasmAssetName) : undefined;
 }
 
@@ -118,7 +152,11 @@ const latestCliReleaseInfo = new LazyExpirableValue<{ tag_name: string }>({
       const text = await response.text();
       throw new Error(`Invalid response status: ${response.status}\n\n${text}`);
     }
-    return await response.json();
+    const data = await response.json() as { tag_name?: unknown };
+    if (typeof data?.tag_name !== "string" || !isValidCliTagName(data.tag_name)) {
+      throw new Error("Invalid CLI release tag name.");
+    }
+    return { tag_name: data.tag_name };
   },
 });
 
@@ -146,9 +184,9 @@ async function fetchRepoExists(url: string) {
   }
 }
 
-function getReleaseInfo(data: GitHubRelease, wasmAssetName: string): ReleaseInfo {
-  if (typeof data.tag_name !== "string") {
-    throw new Error("The tag name was not a string.");
+function getReleaseInfo(data: GitHubRelease, wasmAssetName: string): ReleaseInfo | undefined {
+  if (typeof data.tag_name !== "string" || !isValidTagName(data.tag_name)) {
+    return undefined;
   }
   return {
     tagName: data.tag_name,
@@ -200,7 +238,7 @@ interface GitHubRelease {
 async function getReleasesData(username: string, repoName: string, trusted: boolean) {
   const lowerUser = username.toLowerCase();
   const lowerRepo = repoName.toLowerCase();
-  if (!validateName(lowerUser) || !validateName(lowerRepo)) {
+  if (!isValidUsername(lowerUser) || !isValidRepoName(lowerRepo)) {
     return;
   }
 
@@ -219,10 +257,11 @@ async function getReleasesData(username: string, repoName: string, trusted: bool
   });
 }
 
-function validateName(name: string) {
-  // usernames may only contain alphanumeric and hypens
-  // repos may only contain alphanumeric, underscores, hyphens, and period
-  return /^[a-z0-9_\-\.]+$/i.test(name);
+function isValidCliTagName(tag: string) {
+  return tag.length > 0
+    && tag.length <= MAX_TAG_LENGTH
+    && !/^\.+$/.test(tag)
+    && /^[A-Za-z0-9._-]+$/.test(tag);
 }
 
 // serializes requests within each queue to respect GitHub API concurrency guidelines

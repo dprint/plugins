@@ -1,5 +1,12 @@
 import infoJson from "../info.json" with { type: "json" };
-import { checkGithubRepoExists, getLatestReleaseInfo } from "./utils/mod.js";
+import {
+  checkGithubRepoExists,
+  getLatestReleaseInfo,
+  isValidAssetName,
+  isValidRepoName,
+  isValidTagName,
+  isValidUsername,
+} from "./utils/mod.js";
 
 const tagPattern = "([A-Za-z0-9\._]+)";
 // repos may only contain alphanumeric, underscores, hyphens, and period
@@ -189,6 +196,14 @@ export function tryResolveAssetUrl(url: URL): { githubUrl: string; shouldCache: 
   const repo = result.pathname.groups[1]!.toLowerCase();
   const tag = result.pathname.groups[2]!;
   const assetName = result.pathname.groups[3]!;
+  if (
+    !isValidUsername(username)
+    || !isValidRepoName(repo)
+    || !isValidTagName(tag)
+    || !isValidAssetName(assetName)
+  ) {
+    return undefined;
+  }
   const githubUrl = `https://github.com/${username}/${repo}/releases/download/${tag}/${assetName}`;
   const shouldCache = isAssetAllowedRepo(username, repo);
   return { githubUrl, shouldCache };
@@ -240,6 +255,9 @@ export async function tryResolveLatestJson(url: URL, origin = url.origin): Promi
   // (ex. `cmakefmt` is the name of more than one CMake formatter)
   const username = result.pathname.groups[0]!.toLowerCase();
   const shortRepoName = result.pathname.groups[1]!.toLowerCase();
+  if (!isValidUsername(username) || !isValidRepoName(shortRepoName)) {
+    return undefined;
+  }
   const redirectTarget = LATEST_JSON_REDIRECTS.get(`${username}/${shortRepoName}`);
   if (redirectTarget != null) {
     return { redirect: `${origin}/${redirectTarget}/latest.json` };
@@ -265,7 +283,14 @@ export async function tryResolveLatestJson(url: URL, origin = url.origin): Promi
 
 export async function getLatestInfo(username: string, repoName: string, origin: string) {
   username = username.toLowerCase();
-  repoName = await getFullRepoName(username, repoName.toLowerCase());
+  repoName = repoName.toLowerCase();
+  if (!isValidUsername(username) || !isValidRepoName(repoName)) {
+    return undefined;
+  }
+  repoName = await getFullRepoName(username, repoName);
+  if (!isValidRepoName(repoName)) {
+    return undefined;
+  }
   const releaseInfo = await getLatestReleaseInfo(
     username,
     repoName,
@@ -275,14 +300,16 @@ export async function getLatestInfo(username: string, repoName: string, origin: 
   if (releaseInfo == null) {
     return undefined;
   }
-  const displayRepoName = repoName.replace(/^dprint-plugin-/, "");
+  const stripped = repoName.replace(/^dprint-plugin-/, "");
+  const useShortName = isValidRepoName(stripped);
+  const displayRepoName = useShortName ? stripped : repoName;
   const extension = releaseInfo.kind === "wasm" ? "wasm" : "json";
 
   // include the bare minimum in case someone else wants to implement
   // this behaviour on their server
   return {
     schemaVersion: 1,
-    url: username === "dprint"
+    url: username === "dprint" && useShortName
       ? `${origin}/${displayRepoName}-${releaseInfo.tagName}.${extension}`
       : `${origin}/${username}/${displayRepoName}-${releaseInfo.tagName}.${extension}`,
     version: releaseInfo.tagName.replace(/^v/, ""),
@@ -314,6 +341,9 @@ function dprintPluginTagPatternMapper(
     const pluginShortName = result.pathname.groups[0]!.toLowerCase();
     const tag = result.pathname.groups[1]!;
     const repo = `dprint-plugin-${pluginShortName}`;
+    if (!isValidRepoName(pluginShortName) || !isValidRepoName(repo) || !isValidTagName(tag)) {
+      return undefined;
+    }
     const githubUrl = tag === "latest"
       ? `https://github.com/dprint/${repo}/releases/latest/download/${fileName}`
       : `https://github.com/dprint/${repo}/releases/download/${tag}/${fileName}`;
@@ -330,9 +360,16 @@ async function userRepoTagPatternMapper(
   const result = pattern.exec(url);
   if (result) {
     const username = result.pathname.groups[0]!.toLowerCase();
-    const repo = await getFullRepoName(username, result.pathname.groups[1]!.toLowerCase());
-    fileName = getReleaseAssetName(username, repo, fileName);
+    const rawRepo = result.pathname.groups[1]!.toLowerCase();
     const tag = result.pathname.groups[2]!;
+    if (!isValidUsername(username) || !isValidRepoName(rawRepo) || !isValidTagName(tag)) {
+      return undefined;
+    }
+    const repo = await getFullRepoName(username, rawRepo);
+    if (!isValidRepoName(repo)) {
+      return undefined;
+    }
+    fileName = getReleaseAssetName(username, repo, fileName);
     const githubUrl = tag === "latest"
       ? `https://github.com/${username}/${repo}/releases/latest/download/${fileName}`
       : `https://github.com/${username}/${repo}/releases/download/${tag}/${fileName}`;
