@@ -348,6 +348,30 @@ it("tryResolvePluginUrl", async () => {
   );
 
   expect(
+    await resolveUrl("https://plugins.dprint.dev/google-java-format-0.1.1.json"),
+  ).toEqual(
+    "https://github.com/dprint/dprint-plugin-google-java-format/releases/download/0.1.1/plugin.json",
+  );
+
+  expect(
+    await resolveUrl("https://plugins.dprint.dev/dprint/google-java-format-0.1.1.json"),
+  ).toEqual(
+    "https://github.com/dprint/dprint-plugin-google-java-format/releases/download/0.1.1/plugin.json",
+  );
+
+  expect(
+    await resolveUrl("https://plugins.dprint.dev/ktfmt-0.65.1.json"),
+  ).toEqual(
+    "https://github.com/dprint/dprint-plugin-ktfmt/releases/download/0.65.1/plugin.json",
+  );
+
+  expect(
+    await resolveUrl("https://plugins.dprint.dev/dprint/ktfmt-0.65.1.json"),
+  ).toEqual(
+    "https://github.com/dprint/dprint-plugin-ktfmt/releases/download/0.65.1/plugin.json",
+  );
+
+  expect(
     await resolveUrl("https://plugins.dprint.dev/lucacasonato/mf2-tools-0.1.0.wasm"),
   ).toEqual(
     "https://github.com/lucacasonato/mf2-tools/releases/download/0.1.0/dprint-plugin-mf2.wasm",
