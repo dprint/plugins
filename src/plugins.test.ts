@@ -83,11 +83,19 @@ it("tryResolveAssetUrl", () => {
 });
 
 it("tryResolveLatestJson redirects curated bare plugin names", async () => {
-  for (const name of ["malva", "markup_fmt", "pretty_yaml", "pretty_graphql"]) {
+  for (
+    const [name, target] of [
+      ["malva", "g-plane/malva"],
+      ["markup_fmt", "g-plane/markup_fmt"],
+      ["pretty_yaml", "g-plane/pretty_yaml"],
+      ["pretty_graphql", "g-plane/pretty_graphql"],
+      ["jolt", "sargunv/jolt"],
+    ]
+  ) {
     expect(
       await tryResolveLatestJson(new URL(`https://plugins.dprint.dev/dprint/${name}/latest.json`)),
     ).toEqual({
-      redirect: `https://plugins.dprint.dev/g-plane/${name}/latest.json`,
+      redirect: `https://plugins.dprint.dev/${target}/latest.json`,
     });
   }
   expect(

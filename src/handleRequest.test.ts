@@ -388,6 +388,12 @@ it("tryResolvePluginUrl", async () => {
   ).toEqual(
     "https://github.com/azais-corentin/cmakefmt/releases/download/v0.3.0/cmakefmt-dprint.wasm",
   );
+
+  expect(
+    await resolveUrl("https://plugins.dprint.dev/sargunv/jolt-0.20261215.0.wasm"),
+  ).toEqual(
+    "https://github.com/sargunv/jolt/releases/download/0.20261215.0/plugin.wasm",
+  );
 });
 
 it("should redirect non-wasm plugins to asset URL", async () => {
@@ -424,13 +430,21 @@ it("should redirect non-allowed org asset to GitHub", async () => {
 
 it("should redirect curated bare latest.json names to community plugins", async () => {
   const { handleRequest } = createRequestHandler();
-  for (const name of ["malva", "markup_fmt", "pretty_yaml", "pretty_graphql"]) {
+  for (
+    const [name, target] of [
+      ["malva", "g-plane/malva"],
+      ["markup_fmt", "g-plane/markup_fmt"],
+      ["pretty_yaml", "g-plane/pretty_yaml"],
+      ["pretty_graphql", "g-plane/pretty_graphql"],
+      ["jolt", "sargunv/jolt"],
+    ]
+  ) {
     const response = await handleRequest(
       new Request(`https://plugins.dprint.dev/dprint/${name}/latest.json`),
     );
     expect(response.status).toEqual(302);
     expect(response.headers.get("location")).toEqual(
-      `https://plugins.dprint.dev/g-plane/${name}/latest.json`,
+      `https://plugins.dprint.dev/${target}/latest.json`,
     );
     expect(response.headers.get("access-control-allow-origin")).toEqual("https://dprint.dev");
   }
@@ -481,5 +495,11 @@ it("tryResolveSchemaUrl", async () => {
     await resolveUrl("https://plugins.dprint.dev/cmakefmt/cmakefmt/v2.2.0/schema.json"),
   ).toEqual(
     "https://github.com/cmakefmt/cmakefmt/releases/download/v2.2.0/dprint-cmakefmt.schema.json",
+  );
+
+  expect(
+    await resolveUrl("https://plugins.dprint.dev/sargunv/jolt/0.20261215.0/schema.json"),
+  ).toEqual(
+    "https://github.com/sargunv/jolt/releases/download/0.20261215.0/dprint-schema.json",
   );
 });
