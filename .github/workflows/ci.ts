@@ -2,7 +2,7 @@
 import { expr, job, step, workflow } from "gagen";
 
 const checkout = step({ name: "Checkout", uses: "actions/checkout@v7", with: { "persist-credentials": false } });
-const installDeps = step.dependsOn(checkout)({ name: "Install dependencies", run: "npm install" });
+const installDeps = step.dependsOn(checkout)({ name: "Install dependencies", run: "npm ci" });
 
 const ciJob = job("ci", {
   name: "CI",
