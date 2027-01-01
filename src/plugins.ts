@@ -23,80 +23,23 @@ const userSchemaPattern = new URLPattern({
   pathname: `/${userRepoPattern}/${tagPattern}/schema.json`,
 });
 
-// known repos where shortname resolves to dprint-plugin-<name>,
-// avoiding a GitHub API call to check existence
-const KNOWN_DPRINT_PLUGIN_REPOS = new Set([
-  // dprint org
-  "dprint/dprint-plugin-typescript",
-  "dprint/dprint-plugin-json",
-  "dprint/dprint-plugin-markdown",
-  "dprint/dprint-plugin-toml",
-  "dprint/dprint-plugin-dockerfile",
-  "dprint/dprint-plugin-biome",
-  "dprint/dprint-plugin-oxc",
-  "dprint/dprint-plugin-mago",
-  "dprint/dprint-plugin-ruff",
-  "dprint/dprint-plugin-jupyter",
-  "dprint/dprint-plugin-prettier",
-  "dprint/dprint-plugin-roslyn",
-  "dprint/dprint-plugin-rustfmt",
-  "dprint/dprint-plugin-apfmt",
+// curated repos outside info.json (deprecated, moved to the dprint org, or
+// unlisted community plugins) so existing config URLs stay trusted and resolve
+// without a GitHub API existence check
+const EXTRA_KNOWN_REPOS = new Set([
+  // deprecated dprint org plugin
   "dprint/dprint-plugin-yapf",
-  "dprint/dprint-plugin-exec",
-  "dprint/dprint-plugin-sql",
-  "dprint/dprint-plugin-ini",
-  "dprint/dprint-plugin-asciidoc",
-  "dprint/dprint-plugin-dlang",
-  "dprint/dprint-plugin-blood",
-  "dprint/dprint-plugin-bun",
-  "dprint/dprint-plugin-clang-format",
-  "dprint/dprint-plugin-cedar",
-  "dprint/dprint-plugin-kdl",
-  "dprint/dprint-plugin-nix",
-  "dprint/dprint-plugin-alejandra",
-  "dprint/dprint-plugin-shuck",
-  "dprint/dprint-plugin-shfmt",
-  "dprint/dprint-plugin-stylua",
-  "dprint/dprint-plugin-zig",
-  "dprint/dprint-plugin-terraform",
-  "dprint/dprint-plugin-buildifier",
-  "dprint/dprint-plugin-wat",
-  "dprint/dprint-plugin-tidy",
-  "dprint/dprint-plugin-typstyle",
-  "dprint/dprint-plugin-fantomas",
-  "dprint/dprint-plugin-gleam",
-  "dprint/dprint-plugin-rubyfmt",
-  "dprint/dprint-plugin-texfmt",
-  "dprint/dprint-plugin-google-java-format",
-  "dprint/dprint-plugin-ktfmt",
-  // moved to the dprint org, kept so urls from existing configs resolve without an api call
+  // moved to the dprint org
   "kachick/dprint-plugin-kdl",
   "kachick/dprint-plugin-nix",
   "kachick/dprint-plugin-nixfmt",
   "kachick/dprint-plugin-sh",
   "kachick/dprint-plugin-typstyle",
-  // community
-  "jakebailey/dprint-plugin-gofumpt",
+  // unlisted community plugins
   "malobre/dprint-plugin-vue",
-  "drluckyspin/dprint-plugin-swift",
-  "jolars/dprint-plugin-panache",
-]);
-
-// repos where the short name IS the repo name (no dprint-plugin- prefix)
-const KNOWN_NON_PREFIXED_REPOS = new Set([
-  "g-plane/malva",
-  "g-plane/markup_fmt",
-  "g-plane/pretty_yaml",
-  "g-plane/pretty_graphql",
   "lucacasonato/mf2-tools",
-  "bartlomieju/lax-css",
-  "bartlomieju/lax-markup",
-  "bartlomieju/lax-sql",
   "sargunv/dprint-clang-format",
   "sargunv/dprint-cmakefmt",
-  "sargunv/jolt",
-  "cmakefmt/cmakefmt",
-  "azais-corentin/cmakefmt",
 ]);
 
 // repos that publish their plugin under release asset names other than the
@@ -161,6 +104,11 @@ const INFO_JSON_REPOS = new Set(
   }),
 );
 
+const KNOWN_REPOS = new Set([
+  ...INFO_JSON_REPOS,
+  ...EXTRA_KNOWN_REPOS,
+]);
+
 /** Returns true when a URL targets a repository that is not curated in this registry. */
 export function isUntrustedRepoRequest(url: URL): boolean {
   const assetMatch = assetPattern.exec(url);
@@ -201,10 +149,7 @@ export function isUntrustedRepoRequest(url: URL): boolean {
 /** Returns true for repositories curated in this registry. */
 export function isTrustedRepo(username: string, repo: string) {
   const key = `${username}/${repo}`.toLowerCase();
-  return INFO_JSON_REPOS.has(key)
-    || KNOWN_DPRINT_PLUGIN_REPOS.has(key)
-    || KNOWN_NON_PREFIXED_REPOS.has(key)
-    || APPROVED_ASSET_REPOS.has(key);
+  return KNOWN_REPOS.has(key) || APPROVED_ASSET_REPOS.has(key);
 }
 
 /**
@@ -421,13 +366,13 @@ async function getFullRepoName(username: string, repoName: string) {
   if (lowerRepo.startsWith("dprint-plugin-")) {
     return lowerRepo;
   }
-  const fullName = `dprint-plugin-${lowerRepo}`;
   const nonPrefixedKey = `${lowerUser}/${lowerRepo}`;
-  if (KNOWN_NON_PREFIXED_REPOS.has(nonPrefixedKey) || INFO_JSON_REPOS.has(nonPrefixedKey)) {
+  if (KNOWN_REPOS.has(nonPrefixedKey)) {
     return lowerRepo;
   }
+  const fullName = `dprint-plugin-${lowerRepo}`;
   const prefixedKey = `${lowerUser}/${fullName}`;
-  if (KNOWN_DPRINT_PLUGIN_REPOS.has(prefixedKey) || INFO_JSON_REPOS.has(prefixedKey)) {
+  if (KNOWN_REPOS.has(prefixedKey)) {
     return fullName;
   }
   if (await checkGithubRepoExists(lowerUser, fullName)) {
