@@ -1,6 +1,13 @@
 import { expect, test, vi } from "vitest";
 import infoJson from "../info.json" with { type: "json" };
-import { getPluginRepo, isTrustedRepo, isUntrustedRepoRequest, tryResolvePluginUrl } from "./plugins.js";
+import {
+  getPluginRepo,
+  isAssetAllowedRepo,
+  isTrustedRepo,
+  isUntrustedRepoRequest,
+  tryResolveAssetUrl,
+  tryResolvePluginUrl,
+} from "./plugins.js";
 
 test("every info.json plugin is trusted and resolves without GitHub API calls", async () => {
   const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
@@ -69,4 +76,21 @@ test("unknown repos remain untrusted", () => {
   expect(isTrustedRepo("someone", "random-plugin")).toBe(false);
   expect(isUntrustedRepoRequest(new URL("https://plugins.dprint.dev/dprint/nonexistent/latest.json"))).toBe(true);
   expect(isUntrustedRepoRequest(new URL("https://plugins.dprint.dev/someone/random-1.0.0.wasm"))).toBe(true);
+});
+
+test("asset caching uses an explicit allowlist and rejects non-plugin dprint org repos", () => {
+  expect(isAssetAllowedRepo("dprint", "dprint-plugin-prettier")).toBe(true);
+  expect(isAssetAllowedRepo("dprint", "dprint-plugin-csharpier")).toBe(true);
+  expect(isAssetAllowedRepo("dprint", "dprint-plugin-yapf")).toBe(true);
+  expect(isAssetAllowedRepo("drluckyspin", "dprint-plugin-swift")).toBe(true);
+
+  for (const repo of ["dprint", "dprint-vscode", "plugins", "dprint-plugin-nonexistent"]) {
+    expect(isAssetAllowedRepo("dprint", repo), repo).toBe(false);
+    const assetUrl = new URL(`https://plugins.dprint.dev/dprint/${repo}/1.0.0/asset/file.zip`);
+    expect(tryResolveAssetUrl(assetUrl), repo).toEqual({
+      githubUrl: `https://github.com/dprint/${repo}/releases/download/1.0.0/file.zip`,
+      shouldCache: false,
+    });
+    expect(isUntrustedRepoRequest(assetUrl), repo).toBe(true);
+  }
 });
