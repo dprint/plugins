@@ -1661,6 +1661,49 @@
         "**/node_modules",
         "**/*-lock.json"
       ]
+    },
+    {
+      "name": "dprint-plugin-google-java-format",
+      "displayName": "google-java-format",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-google-java-format",
+      "description": "google-java-format (Java) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/google-java-format/",
+      "npm": {
+        "name": "@dprint/google-java-format"
+      },
+      "selected": false,
+      "configKey": "googleJavaFormat",
+      "keywords": [
+        "java",
+        "google-java-format"
+      ],
+      "fileExtensions": [
+        "java"
+      ],
+      "configExcludes": []
+    },
+    {
+      "name": "dprint-plugin-ktfmt",
+      "displayName": "ktfmt",
+      "repoUrl": "https://github.com/dprint/dprint-plugin-ktfmt",
+      "description": "ktfmt (Kotlin) wrapper plugin.",
+      "website": "https://dprint.dev/plugins/ktfmt/",
+      "npm": {
+        "name": "@dprint/ktfmt"
+      },
+      "selected": false,
+      "configKey": "ktfmt",
+      "keywords": [
+        "kotlin",
+        "kt",
+        "kts",
+        "ktfmt"
+      ],
+      "fileExtensions": [
+        "kt",
+        "kts"
+      ],
+      "configExcludes": []
     }
   ]
 }
