@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createRequestHandler } from "./handleRequest.js";
-import { resetGitHubStateForTesting } from "./utils/github.js";
+import * as home from "./home.jsx";
+import { GitHubRateLimitError, resetGitHubStateForTesting } from "./utils/github.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -73,4 +74,25 @@ it("catches unexpected errors at the top level and returns a generic 500 without
   expect(res.status).toEqual(500);
   expect(res.headers.get("cache-control")).toEqual("no-store");
   expect(await res.text()).toEqual("Internal Server Error");
+});
+
+it("does not leak raw error text when rendering / fails and preserves 429 on GitHubRateLimitError", async () => {
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  const renderSpy = vi.spyOn(home, "renderHome").mockRejectedValueOnce(new Error("secret internal render failure"));
+
+  const { handleRequest } = createRequestHandler();
+  const res = await handleRequest(new Request("https://plugins.dprint.dev/"));
+  expect(res.status).toEqual(500);
+  expect(res.headers.get("cache-control")).toEqual("no-store");
+  expect(res.headers.get("x-content-type-options")).toEqual("nosniff");
+  const text = await res.text();
+  expect(text).toEqual("Internal Server Error");
+  expect(text).not.toContain("secret internal render failure");
+  expect(errorSpy).toHaveBeenCalled();
+
+  renderSpy.mockRejectedValueOnce(new GitHubRateLimitError(12));
+  const rateLimited = await handleRequest(new Request("https://plugins.dprint.dev/"));
+  expect(rateLimited.status).toEqual(429);
+  expect(rateLimited.headers.get("retry-after")).toEqual("12");
+  await rateLimited.text();
 });
