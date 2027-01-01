@@ -44,6 +44,12 @@ const CANONICAL_ORIGIN = "https://plugins.dprint.dev";
 interface ServeOptions {
   trusted: boolean;
   shouldCacheR2: boolean;
+  contentType?: string;
+}
+
+interface ResolvedTarget {
+  githubUrl: string;
+  kind: "plugin" | "schema";
 }
 
 interface FetchBodyResult {
@@ -116,9 +122,25 @@ export function createRequestHandler() {
       return servePlugin(request, canonicalOrigin, assetResult.githubUrl, { trusted: true, shouldCacheR2: true }, ctx);
     }
 
-    const githubUrl = await resolvePluginOrSchemaUrl(url);
-    if (githubUrl != null) {
+    const target = await resolvePluginOrSchemaTarget(url);
+    if (target != null) {
+      const { githubUrl, kind } = target;
       const parsedRelease = parseGithubReleaseUrl(githubUrl);
+      if (kind === "schema") {
+        const trusted = parsedRelease != null && isTrustedRepo(parsedRelease.username, parsedRelease.repo);
+        if (!trusted) {
+          return createRedirectResponse(
+            request,
+            githubUrl,
+            isLatestUrl(githubUrl) ? CACHE_CONTROL_LATEST_REDIRECT : CACHE_CONTROL_REDIRECT,
+          );
+        }
+        return servePlugin(request, canonicalOrigin, githubUrl, {
+          trusted: true,
+          shouldCacheR2: !isLatestUrl(githubUrl),
+          contentType: contentTypes.json,
+        }, ctx);
+      }
       if (!githubUrl.endsWith(".wasm")) {
         // redirect non-wasm files to asset URL so relative URLs in
         // plugin.json files resolve correctly
@@ -269,7 +291,7 @@ export function createRequestHandler() {
     const cacheKey = getEdgeCacheKey(canonicalOrigin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
     const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
-      const edgeHit = await matchEdgeCache(request, cacheKey, true);
+      const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
       if (edgeHit != null) {
         return edgeHit;
       }
@@ -320,7 +342,11 @@ export function createRequestHandler() {
     if (options.trusted) {
       const cached = memoryCache.get(githubUrl);
       if (cached != null) {
-        return { body: cached.body, status: 200, contentType: cached.contentType };
+        return {
+          body: cached.body,
+          status: 200,
+          contentType: options.contentType ?? cached.contentType,
+        };
       }
     }
 
@@ -335,23 +361,27 @@ export function createRequestHandler() {
     }
 
     const result = await pending;
+    const resolvedResult =
+      result.status === 200 && options.contentType != null && result.contentType !== options.contentType
+        ? { ...result, contentType: options.contentType }
+        : result;
 
     if (
       options.trusted
-      && result.status === 200
-      && result.body instanceof ArrayBuffer
-      && result.body.byteLength <= MAX_MEM_CACHE_BODY_SIZE
+      && resolvedResult.status === 200
+      && resolvedResult.body instanceof ArrayBuffer
+      && resolvedResult.body.byteLength <= MAX_MEM_CACHE_BODY_SIZE
     ) {
-      memoryCache.set(githubUrl, { body: result.body, contentType: result.contentType });
+      memoryCache.set(githubUrl, { body: resolvedResult.body, contentType: resolvedResult.contentType });
     }
 
     // ReadableStreams belong to the initiating request's I/O context and cannot be
     // shared across requests, so concurrent waiters perform their own fetch
-    if (result.body instanceof ReadableStream && !isInitiator) {
+    if (resolvedResult.body instanceof ReadableStream && !isInitiator) {
       return await fetchBody(githubUrl, options, ctx);
     }
 
-    return result;
+    return resolvedResult;
   }
 
   async function fetchBody(
@@ -365,7 +395,7 @@ export function createRequestHandler() {
     if (options.shouldCacheR2) {
       const r2Object = await r2Get(githubUrl);
       if (r2Object != null) {
-        const contentType = r2Object.httpMetadata?.contentType ?? contentTypeForUrl(githubUrl);
+        const contentType = options.contentType ?? r2Object.httpMetadata?.contentType ?? contentTypeForUrl(githubUrl);
         if (r2Object.size <= MAX_MEM_CACHE_BODY_SIZE) {
           return { body: await r2Object.arrayBuffer(), status: 200, contentType };
         }
@@ -392,7 +422,7 @@ export function createRequestHandler() {
       };
     }
 
-    const contentType = response.headers.get("content-type") ?? contentTypeForUrl(githubUrl);
+    const contentType = options.contentType ?? response.headers.get("content-type") ?? contentTypeForUrl(githubUrl);
     const hasContentEncoding = response.headers.has("content-encoding");
     const contentLength = hasContentEncoding
       ? undefined
@@ -456,16 +486,27 @@ export function createRequestHandler() {
 }
 
 export async function resolvePluginOrSchemaUrl(url: URL) {
+  return (await resolvePluginOrSchemaTarget(url))?.githubUrl;
+}
+
+async function resolvePluginOrSchemaTarget(url: URL): Promise<ResolvedTarget | undefined> {
   const oldMapping = getOldMapping(url);
   if (oldMapping != null) {
-    return oldMapping;
+    return {
+      githubUrl: oldMapping,
+      kind: oldMapping.endsWith("/schema.json") ? "schema" : "plugin",
+    };
   }
   const pluginResult = await tryResolvePluginUrl(url);
   if (pluginResult != null) {
     trackPluginDownload(pluginResult);
-    return pluginResult.githubUrl;
+    return { githubUrl: pluginResult.githubUrl, kind: "plugin" };
   }
-  return await tryResolveSchemaUrl(url);
+  const schemaUrl = await tryResolveSchemaUrl(url);
+  if (schemaUrl != null) {
+    return { githubUrl: schemaUrl, kind: "schema" };
+  }
+  return undefined;
 }
 
 // builds a redirect that also carries the CORS header, because for
@@ -622,6 +663,7 @@ async function matchEdgeCache(
   request: Request,
   cacheKey: Request,
   includeCors: boolean,
+  overrideContentType?: string,
 ): Promise<Response | undefined> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return undefined;
@@ -638,6 +680,9 @@ async function matchEdgeCache(
       return undefined;
     }
     const headers = new Headers(cached.headers);
+    if (overrideContentType != null && cached.status === 200) {
+      headers.set("content-type", overrideContentType);
+    }
     if (allowOrigin != null && headers.has("Access-Control-Allow-Origin")) {
       headers.set("Access-Control-Allow-Origin", allowOrigin);
       if (allowOrigin !== DEFAULT_CORS_ORIGIN) {
