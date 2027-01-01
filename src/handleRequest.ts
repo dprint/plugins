@@ -13,7 +13,7 @@ import robotsTxt from "./robots.txt";
 import styleCSS from "./style.css";
 import { fetchWithRetries } from "./utils/fetchWithRetries.js";
 import { LruCache } from "./utils/LruCache.js";
-import { getCliInfo } from "./utils/mod.js";
+import { getCliInfo, GitHubRateLimitError } from "./utils/mod.js";
 import { r2Get, r2Put } from "./utils/r2Cache.js";
 
 const MAX_MEM_CACHE_BODY_SIZE = 10 * 1024 * 1024; // 10MB
@@ -31,88 +31,108 @@ export function createRequestHandler() {
   const memoryCache = new LruCache<string, { body: ArrayBuffer; contentType: string }>({ size: 50 });
   return {
     async handleRequest(request: Request, ctx?: ExecutionContext) {
-      const url = new URL(request.url);
-      const assetResult = tryResolveAssetUrl(url);
-      if (assetResult != null) {
-        if (!assetResult.shouldCache) {
-          return createRedirectResponse(request, assetResult.githubUrl);
-        }
-        return servePlugin(request, assetResult.githubUrl, ctx);
-      }
-
-      const githubUrl = await resolvePluginOrSchemaUrl(url);
-      if (githubUrl != null) {
-        if (!githubUrl.endsWith(".wasm")) {
-          // redirect non-wasm files to asset URL so relative URLs in
-          // plugin.json files resolve correctly
-          const assetPath = githubUrlToAssetPath(githubUrl);
-          if (assetPath != null) {
-            return createRedirectResponse(request, `${url.origin}${assetPath}`);
-          }
-        }
-        return servePlugin(request, githubUrl, ctx);
-      }
-
-      const userLatestInfo = await tryResolveLatestJson(url);
-      if (userLatestInfo != null) {
-        if (userLatestInfo === 404) {
-          return new Response("Not Found", {
-            status: 404,
-          });
-        } else if ("redirect" in userLatestInfo) {
-          return createRedirectResponse(request, userLatestInfo.redirect);
-        } else {
-          return createJsonResponse(userLatestInfo, request);
-        }
-      }
-
-      if (url.pathname.startsWith("/info.json")) {
-        const infoFileData = await readInfoFile(url.origin, ctx);
-        return createJsonResponse(infoFileData, request);
-      }
-
-      if (url.pathname.startsWith("/cli.json")) {
-        const cliInfo = await getCliInfo();
-        return createJsonResponse(cliInfo, request);
-      }
-
-      if (url.pathname === "/robots.txt") {
-        return new Response(robotsTxt, {
-          headers: { "content-type": contentTypes.plain },
-          status: 200,
-        });
-      }
-
-      if (url.pathname === "/style.css") {
-        return new Response(styleCSS, {
-          headers: {
-            "content-type": contentTypes.css,
-          },
-          status: 200,
-        });
-      }
-
-      if (url.pathname === "/") {
-        return renderHome(url.origin, ctx).then((home) =>
-          new Response(home, {
-            headers: {
-              "content-type": contentTypes.html,
-            },
-            status: 200,
-          })
-        ).catch((err) =>
-          new Response(`${err.toString?.() ?? err}`, {
+      try {
+        return await handleInner(request, ctx);
+      } catch (err) {
+        if (err instanceof GitHubRateLimitError) {
+          return new Response("Too Many Requests", {
+            status: 429,
             headers: {
               "content-type": contentTypes.plain,
+              "retry-after": String(err.retryAfterSeconds),
             },
-            status: 500,
-          })
-        );
+          });
+        }
+        throw err;
       }
-
-      return create404Response();
     },
   };
+
+  async function handleInner(request: Request, ctx?: ExecutionContext) {
+    const url = new URL(request.url);
+    const assetResult = tryResolveAssetUrl(url);
+    if (assetResult != null) {
+      if (!assetResult.shouldCache) {
+        return createRedirectResponse(request, assetResult.githubUrl);
+      }
+      return servePlugin(request, assetResult.githubUrl, ctx);
+    }
+
+    const githubUrl = await resolvePluginOrSchemaUrl(url);
+    if (githubUrl != null) {
+      if (!githubUrl.endsWith(".wasm")) {
+        // redirect non-wasm files to asset URL so relative URLs in
+        // plugin.json files resolve correctly
+        const assetPath = githubUrlToAssetPath(githubUrl);
+        if (assetPath != null) {
+          return createRedirectResponse(request, `${url.origin}${assetPath}`);
+        }
+      }
+      return servePlugin(request, githubUrl, ctx);
+    }
+
+    const userLatestInfo = await tryResolveLatestJson(url);
+    if (userLatestInfo != null) {
+      if (userLatestInfo === 404) {
+        return new Response("Not Found", {
+          status: 404,
+        });
+      } else if ("redirect" in userLatestInfo) {
+        return createRedirectResponse(request, userLatestInfo.redirect);
+      } else {
+        return createJsonResponse(userLatestInfo, request);
+      }
+    }
+
+    if (url.pathname.startsWith("/info.json")) {
+      const infoFileData = await readInfoFile(url.origin, ctx);
+      return createJsonResponse(infoFileData, request);
+    }
+
+    if (url.pathname.startsWith("/cli.json")) {
+      const cliInfo = await getCliInfo();
+      return createJsonResponse(cliInfo, request);
+    }
+
+    if (url.pathname === "/robots.txt") {
+      return new Response(robotsTxt, {
+        headers: { "content-type": contentTypes.plain },
+        status: 200,
+      });
+    }
+
+    if (url.pathname === "/style.css") {
+      return new Response(styleCSS, {
+        headers: {
+          "content-type": contentTypes.css,
+        },
+        status: 200,
+      });
+    }
+
+    if (url.pathname === "/") {
+      return renderHome(url.origin, ctx).then((home) =>
+        new Response(home, {
+          headers: {
+            "content-type": contentTypes.html,
+          },
+          status: 200,
+        })
+      ).catch((err) => {
+        if (err instanceof GitHubRateLimitError) {
+          throw err;
+        }
+        return new Response(`${err.toString?.() ?? err}`, {
+          headers: {
+            "content-type": contentTypes.plain,
+          },
+          status: 500,
+        });
+      });
+    }
+
+    return create404Response();
+  }
 
   async function servePlugin(request: Request, githubUrl: string, ctx?: ExecutionContext) {
     const result = await resolveBodyWithMemoryCache(githubUrl, ctx);
