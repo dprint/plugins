@@ -78,7 +78,14 @@ export function createRequestHandler() {
         if (err instanceof GitHubRateLimitError) {
           return createRateLimitedResponse(err.retryAfterSeconds);
         }
-        throw err;
+        console.error("Unhandled request error:", err);
+        return new Response("Internal Server Error", {
+          status: 500,
+          headers: {
+            "content-type": contentTypes.plain,
+            "cache-control": CACHE_CONTROL_NO_STORE,
+          },
+        });
       }
     },
   };
@@ -492,9 +499,23 @@ function createRedirectResponsePair(request: Request, location: string, cacheCon
 
 function getAccessControlAllowOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  return origin != null && isLocalHostname(new URL(origin).hostname)
-    ? origin
-    : DEFAULT_CORS_ORIGIN;
+  if (origin == null) {
+    return DEFAULT_CORS_ORIGIN;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return DEFAULT_CORS_ORIGIN;
+  }
+  if (
+    parsed.origin === origin
+    && (parsed.protocol === "http:" || parsed.protocol === "https:")
+    && isLocalHostname(parsed.hostname)
+  ) {
+    return parsed.origin;
+  }
+  return DEFAULT_CORS_ORIGIN;
 }
 
 function isLocalHostname(hostname: string) {
@@ -601,7 +622,6 @@ async function matchEdgeCache(
   if (cache == null) {
     return undefined;
   }
-  // resolve CORS before matching so an invalid Origin never leaks a matched body stream
   const allowOrigin = includeCors ? getAccessControlAllowOrigin(request) : undefined;
   let cached: Response | undefined;
   try {
