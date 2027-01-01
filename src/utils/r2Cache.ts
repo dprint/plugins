@@ -22,6 +22,18 @@ export function isLatestUrl(githubUrl: string) {
   return githubUrl.includes("/releases/latest/");
 }
 
+export async function r2Head(githubUrl: string): Promise<R2Object | null> {
+  if (isLatestUrl(githubUrl)) {
+    return null;
+  }
+  try {
+    return await env.PLUGIN_CACHE.head(toR2Key(githubUrl));
+  } catch (err) {
+    console.warn("R2 head error:", err);
+    return null;
+  }
+}
+
 export async function r2Get(githubUrl: string): Promise<R2ObjectBody | null> {
   if (isLatestUrl(githubUrl)) {
     return null;

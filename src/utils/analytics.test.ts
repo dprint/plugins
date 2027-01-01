@@ -73,8 +73,8 @@ it("only records analytics for successful GET requests on curated plugin files",
   const postRes = await handleRequest(
     new Request("https://plugins.dprint.dev/typescript-55.55.55.wasm", { method: "POST" }),
   );
-  expect(postRes.status).toEqual(200);
-  await postRes.arrayBuffer();
+  expect(postRes.status).toEqual(405);
+  await postRes.text();
 
   // non-plugin assets (.zip) and schemas (both /asset/ and direct schema routes) do not record analytics
   const zipRes = await handleRequest(

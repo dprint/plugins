@@ -18,7 +18,7 @@ import { RealClock } from "./utils/clock.js";
 import { fetchWithRetries } from "./utils/fetchWithRetries.js";
 import { LruCache } from "./utils/LruCache.js";
 import { getCliInfo, GitHubRateLimitError } from "./utils/mod.js";
-import { isLatestUrl, r2Get, r2Put } from "./utils/r2Cache.js";
+import { isLatestUrl, r2Get, r2Head, r2Put } from "./utils/r2Cache.js";
 import { RateLimiter } from "./utils/RateLimiter.js";
 
 const MAX_MEM_CACHE_BODY_SIZE = 10 * 1024 * 1024; // 10MB per entry
@@ -79,25 +79,43 @@ export function createRequestHandler() {
   const fallbackUntrustedLimiter = new RateLimiter(fallbackClock, { limit: 30, timeWindowMs: 60_000 });
   return {
     async handleRequest(request: Request, ctx?: ExecutionContext) {
+      let response: Response;
       try {
-        return await handleInner(request, ctx);
+        response = await handleInner(request, ctx);
       } catch (err) {
         if (err instanceof GitHubRateLimitError) {
-          return createRateLimitedResponse(err.retryAfterSeconds);
+          response = createRateLimitedResponse(err.retryAfterSeconds);
+        } else {
+          console.error("Unhandled request error:", err);
+          response = new Response("Internal Server Error", {
+            status: 500,
+            headers: {
+              "content-type": contentTypes.plain,
+              "cache-control": CACHE_CONTROL_NO_STORE,
+            },
+          });
         }
-        console.error("Unhandled request error:", err);
-        return new Response("Internal Server Error", {
-          status: 500,
-          headers: {
-            "content-type": contentTypes.plain,
-            "cache-control": CACHE_CONTROL_NO_STORE,
-          },
+      }
+      if (request.method === "HEAD" && response.body != null) {
+        await response.body.cancel().catch(() => {});
+        return new Response(null, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
         });
       }
+      return response;
     },
   };
 
   async function handleInner(request: Request, ctx?: ExecutionContext) {
+    if (request.method === "OPTIONS") {
+      return createOptionsResponse(request);
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return createMethodNotAllowedResponse();
+    }
+
     const url = new URL(request.url);
     const canonicalOrigin = getCanonicalOrigin(url);
     const clientIp = request.headers.get("cf-connecting-ip");
@@ -289,6 +307,9 @@ export function createRequestHandler() {
     // key edge cache on canonical githubUrl so owner/repo casing and short/full
     // aliases share a single cached entry
     const cacheKey = getEdgeCacheKey(canonicalOrigin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
+    if (request.method === "HEAD") {
+      return servePluginHead(request, cacheKey, githubUrl, options);
+    }
     const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
       const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
@@ -337,6 +358,67 @@ export function createRequestHandler() {
       },
       status: result.status,
     });
+  }
+
+  async function servePluginHead(
+    request: Request,
+    cacheKey: Request,
+    githubUrl: string,
+    options: ServeOptions,
+  ) {
+    const allowOrigin = getAccessControlAllowOrigin(request);
+    if (options.trusted) {
+      const cached = memoryCache.get(githubUrl);
+      if (cached != null) {
+        return createPluginHeadResponse(
+          200,
+          options.contentType ?? cached.contentType,
+          cached.body.byteLength,
+          githubUrl,
+          options,
+          allowOrigin,
+        );
+      }
+    }
+
+    const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
+    if (edgeHit != null) {
+      return edgeHit;
+    }
+
+    if (options.shouldCacheR2) {
+      const r2Object = await r2Head(githubUrl);
+      if (r2Object != null) {
+        const contentType = options.contentType ?? r2Object.httpMetadata?.contentType ?? contentTypeForUrl(githubUrl);
+        return createPluginHeadResponse(200, contentType, r2Object.size, githubUrl, options, allowOrigin);
+      }
+    }
+
+    const response = await fetchWithRetries(githubUrl, {
+      method: "HEAD",
+      headers: { "user-agent": "dprint-plugins" },
+    });
+    await response.body?.cancel().catch(() => {});
+
+    if (!response.ok) {
+      if (response.status !== 404) {
+        console.error(`GitHub HEAD fetch error: ${response.status} ${response.statusText} for ${githubUrl}`);
+      }
+      const status = response.status === 405 ? 502 : response.status;
+      return createPluginHeadResponse(status, contentTypes.plain, undefined, githubUrl, options, allowOrigin);
+    }
+
+    const maxBodySize = options.trusted ? MAX_TRUSTED_BODY_SIZE : MAX_UNTRUSTED_BODY_SIZE;
+    const hasContentEncoding = response.headers.has("content-encoding");
+    const contentLength = hasContentEncoding
+      ? undefined
+      : parseContentLength(response.headers.get("content-length"));
+    if (contentLength != null && contentLength > maxBodySize) {
+      return createPluginHeadResponse(413, contentTypes.plain, undefined, githubUrl, options, allowOrigin);
+    }
+
+    const contentType = options.contentType ?? response.headers.get("content-type") ?? contentTypeForUrl(githubUrl);
+    return createPluginHeadResponse(200, contentType, contentLength, githubUrl, options, allowOrigin);
   }
 
   async function resolveBodyWithMemoryCache(
@@ -599,6 +681,53 @@ function createJsonResponsePair(data: unknown, request: Request, cacheControl: s
     status: 200,
   });
   return { response, cacheable };
+}
+
+function createPluginHeadResponse(
+  status: number,
+  contentType: string,
+  contentLength: number | undefined,
+  githubUrl: string,
+  options: ServeOptions,
+  allowOrigin: string,
+) {
+  const cacheControl = getAssetCacheControl(status, githubUrl, options);
+  const headers: Record<string, string> = {
+    "content-type": contentType,
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Vary": "Origin",
+    "cache-control": allowOrigin === DEFAULT_CORS_ORIGIN ? cacheControl : CACHE_CONTROL_PRIVATE_NO_STORE,
+  };
+  if (contentLength != null) {
+    headers["content-length"] = String(contentLength);
+  }
+  return new Response(null, { status, headers });
+}
+
+function createOptionsResponse(request: Request) {
+  const allowOrigin = getAccessControlAllowOrigin(request);
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "allow": "GET, HEAD, OPTIONS",
+      "Access-Control-Allow-Origin": allowOrigin,
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+      "Access-Control-Max-Age": "86400",
+      "Vary": "Origin",
+      "cache-control": allowOrigin === DEFAULT_CORS_ORIGIN ? CACHE_CONTROL_STATIC : CACHE_CONTROL_PRIVATE_NO_STORE,
+    },
+  });
+}
+
+function createMethodNotAllowedResponse() {
+  return new Response("Method Not Allowed", {
+    status: 405,
+    headers: {
+      "allow": "GET, HEAD, OPTIONS",
+      "content-type": contentTypes.plain,
+      "cache-control": CACHE_CONTROL_NO_STORE,
+    },
+  });
 }
 
 function createRateLimitedResponse(retryAfterSeconds: number) {
