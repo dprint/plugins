@@ -8,9 +8,9 @@ import {
   isValidUsername,
 } from "./utils/mod.js";
 
-const tagPattern = "([A-Za-z0-9\._]+)";
+const tagPattern = "([A-Za-z0-9\\._]+)";
 // repos may only contain alphanumeric, underscores, hyphens, and period
-const repoNamePattern = "([A-Za-z0-9\-\._]+)";
+const repoNamePattern = "([A-Za-z0-9\\-\\._]+)";
 const dprintWasmPluginPattern = new URLPattern({
   pathname: `/${repoNamePattern}-${tagPattern}.wasm`,
 });
@@ -18,7 +18,7 @@ const dprintProcessPluginPattern = new URLPattern({
   pathname: `/${repoNamePattern}-${tagPattern}.json`,
 });
 // usernames may only contain alphanumeric and hypens
-const usernamePattern = `([A-Za-z0-9\-]+)`;
+const usernamePattern = "([A-Za-z0-9\\-]+)";
 const userRepoPattern = `${usernamePattern}/${repoNamePattern}`;
 const userWasmPluginPattern = new URLPattern({
   pathname: `/${userRepoPattern}-${tagPattern}.wasm`,
