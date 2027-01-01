@@ -91,7 +91,7 @@ export function createRequestHandler() {
         return createRateLimitedResponse(60);
       }
       if (
-        (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`] == null
+        getOldMapping(url) == null
         && isUntrustedRepoRequest(url)
         && !(await checkRateLimit(env.UNTRUSTED_REPO_RATE_LIMITER, fallbackUntrustedLimiter, clientIp))
       ) {
@@ -131,7 +131,10 @@ export function createRequestHandler() {
     }
 
     const isBrowserJson = isBrowserAccept(request);
-    const jsonCacheKey = getEdgeCacheKey(url, isBrowserJson ? "pretty" : "compact");
+    const jsonCachePath = url.pathname.endsWith("/latest.json")
+      ? url.pathname.toLowerCase()
+      : url.pathname;
+    const jsonCacheKey = getEdgeCacheKey(url.origin, jsonCachePath, isBrowserJson ? "pretty" : "compact");
 
     if (
       url.pathname.startsWith("/info.json")
@@ -217,7 +220,7 @@ export function createRequestHandler() {
     }
 
     if (url.pathname === "/") {
-      const homeCacheKey = getEdgeCacheKey(url);
+      const homeCacheKey = getEdgeCacheKey(url.origin, url.pathname);
       const edgeHit = await matchEdgeCache(request, homeCacheKey, false);
       if (edgeHit != null) {
         return edgeHit;
@@ -253,7 +256,9 @@ export function createRequestHandler() {
     options: ServeOptions,
     ctx?: ExecutionContext,
   ) {
-    const cacheKey = getEdgeCacheKey(url);
+    // key edge cache on canonical githubUrl so owner/repo casing and short/full
+    // aliases share a single cached entry
+    const cacheKey = getEdgeCacheKey(url.origin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
     const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
       const edgeHit = await matchEdgeCache(request, cacheKey, true);
@@ -443,7 +448,7 @@ export function createRequestHandler() {
 }
 
 export async function resolvePluginOrSchemaUrl(url: URL) {
-  const oldMapping = (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`];
+  const oldMapping = getOldMapping(url);
   if (oldMapping != null) {
     return oldMapping;
   }
@@ -568,11 +573,15 @@ function getAssetCacheControl(status: number, githubUrl: string, options: ServeO
   return options.trusted ? CACHE_CONTROL_IMMUTABLE : CACHE_CONTROL_UNTRUSTED_ASSET;
 }
 
+function getOldMapping(url: URL) {
+  return (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`.toLowerCase()];
+}
+
 // canonical cache key ignoring client query strings so arbitrary query params cannot bust edge cache
-function getEdgeCacheKey(url: URL, variant?: string) {
+function getEdgeCacheKey(origin: string, pathname: string, variant?: string) {
   const cacheUrl = variant == null
-    ? `${url.origin}${url.pathname}`
-    : `${url.origin}${url.pathname}?__v=${encodeURIComponent(variant)}`;
+    ? `${origin}${pathname}`
+    : `${origin}${pathname}?__v=${encodeURIComponent(variant)}`;
   return new Request(cacheUrl, { method: "GET" });
 }
 

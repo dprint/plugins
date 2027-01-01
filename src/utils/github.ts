@@ -53,23 +53,24 @@ export async function checkGithubRepoExists(
   username: string,
   repoName: string,
 ) {
-  if (!validateName(username) || !validateName(repoName)) {
+  const lowerUser = username.toLowerCase();
+  const lowerRepo = repoName.toLowerCase();
+  if (!validateName(lowerUser) || !validateName(lowerRepo)) {
     return false;
   }
 
-  const url = `https://api.github.com/repos/${username}/${repoName}`;
-  const cacheKey = url.toLowerCase();
-  const cached = repoExistsCache.get(cacheKey);
+  const url = `https://api.github.com/repos/${lowerUser}/${lowerRepo}`;
+  const cached = repoExistsCache.get(url);
   if (cached != null) {
     return cached;
   }
 
-  let pending = inFlightRepoExists.get(cacheKey);
+  let pending = inFlightRepoExists.get(url);
   if (pending == null) {
-    pending = fetchRepoExists(url, cacheKey).finally(() => {
-      inFlightRepoExists.delete(cacheKey);
+    pending = fetchRepoExists(url).finally(() => {
+      inFlightRepoExists.delete(url);
     });
-    inFlightRepoExists.set(cacheKey, pending);
+    inFlightRepoExists.set(url, pending);
   }
   return await pending;
 }
@@ -121,7 +122,7 @@ const latestCliReleaseInfo = new LazyExpirableValue<{ tag_name: string }>({
   },
 });
 
-async function fetchRepoExists(url: string, cacheKey: string) {
+async function fetchRepoExists(url: string) {
   try {
     const response = await makeGitHubGetRequest(url, "HEAD", false);
     let result: boolean;
@@ -133,7 +134,7 @@ async function fetchRepoExists(url: string, cacheKey: string) {
       // don't cache this response
       throw new Error(`Invalid response status: ${response.status}`);
     }
-    repoExistsCache.set(cacheKey, result);
+    repoExistsCache.set(url, result);
     return result;
   } catch (err) {
     if (err instanceof GitHubRateLimitError) {
@@ -197,14 +198,15 @@ interface GitHubRelease {
 }
 
 async function getReleasesData(username: string, repoName: string, trusted: boolean) {
-  if (!validateName(username) || !validateName(repoName)) {
+  const lowerUser = username.toLowerCase();
+  const lowerRepo = repoName.toLowerCase();
+  if (!validateName(lowerUser) || !validateName(lowerRepo)) {
     return;
   }
 
-  const url = `https://api.github.com/repos/${username}/${repoName}/releases`;
-  const cacheKey = url.toLowerCase();
+  const url = `https://api.github.com/repos/${lowerUser}/${lowerRepo}/releases`;
   const cache = trusted ? trustedReleasesCache : untrustedReleasesCache;
-  return await cache.getOrSet(cacheKey, async () => {
+  return await cache.getOrSet(url, async () => {
     const response = await makeGitHubGetRequest(url, "GET", trusted);
     if (response.status === 404) {
       await response.text();
