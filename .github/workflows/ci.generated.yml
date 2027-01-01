@@ -27,7 +27,7 @@ jobs:
         with:
           cache: true
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: Lint CI generation
         run: npx gagen --lint
       - name: Type check
