@@ -146,6 +146,14 @@ it("canonicalizes GitHub API URLs, latest.json edge cache, redirects, schemas, a
   expect(redirectRes.headers.get("location")).toEqual(
     "https://plugins.dprint.dev/dprint/dprint-plugin-prettier/V0.7.0/asset/plugin.json",
   );
+  expect(analyticsSpy).not.toHaveBeenCalled();
+
+  // following the redirected plugin.json records analytics with canonical owner/repo and original tag
+  const pluginJsonRes = await handler1.handleRequest(
+    new Request("https://plugins.dprint.dev/dprint/dprint-plugin-prettier/V0.7.0/asset/plugin.json"),
+  );
+  expect(pluginJsonRes.status).toEqual(200);
+  await pluginJsonRes.arrayBuffer();
   expect(analyticsSpy).toHaveBeenCalledWith({
     indexes: ["dprint/dprint-plugin-prettier"],
     blobs: ["V0.7.0"],
@@ -153,6 +161,7 @@ it("canonicalizes GitHub API URLs, latest.json edge cache, redirects, schemas, a
   });
 
   // mixed-case latest.json calls lowercase GitHub API URL and shares edge cache across permutations
+  requestedUrls.length = 0;
   const latest1 = await handler1.handleRequest(new Request("https://plugins.dprint.dev/DpRiNt/JsOn/latest.json"));
   expect(latest1.status).toEqual(200);
   await latest1.text();
