@@ -59,6 +59,8 @@ export function createRequestHandler() {
           return new Response("Not Found", {
             status: 404,
           });
+        } else if ("redirect" in userLatestInfo) {
+          return createRedirectResponse(request, userLatestInfo.redirect);
         } else {
           return createJsonResponse(userLatestInfo, request);
         }

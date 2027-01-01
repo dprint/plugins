@@ -82,6 +82,21 @@ it("tryResolveAssetUrl", () => {
   ).toEqual(undefined);
 });
 
+it("tryResolveLatestJson redirects curated bare plugin names", async () => {
+  for (const name of ["malva", "markup_fmt", "pretty_yaml", "pretty_graphql"]) {
+    expect(
+      await tryResolveLatestJson(new URL(`https://plugins.dprint.dev/dprint/${name}/latest.json`)),
+    ).toEqual({
+      redirect: `https://plugins.dprint.dev/g-plane/${name}/latest.json`,
+    });
+  }
+  expect(
+    await tryResolveLatestJson(new URL("https://plugins.dprint.dev/dprint/Malva/latest.json")),
+  ).toEqual({
+    redirect: "https://plugins.dprint.dev/g-plane/malva/latest.json",
+  });
+});
+
 // this test makes over a dozen requests to the GitHub API, one at a time
 // (see makeGitHubGetRequest), which can take longer than vitest's default
 // timeout of 5 seconds
@@ -220,7 +235,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
 
   async function getValidResultForUrl(url: string) {
     const result = await tryResolveLatestJson(new URL(url))!;
-    if (result == null || result === 404) {
+    if (result == null || result === 404 || "redirect" in result) {
       throw new Error("Expected result.");
     }
     return result;
