@@ -117,7 +117,9 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // dprint repo
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/dprint/typescript/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-typescript");
+    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-typescript", "plugin.wasm", {
+      trusted: true,
+    });
     expect(releaseInfo?.checksum?.length).toEqual(64);
     expect(result).toEqual({
       schemaVersion: 1,
@@ -132,7 +134,9 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
     const result = await getValidResultForUrl(
       "https://plugins.dprint.dev/dprint/dprint-plugin-typescript/latest.json",
     );
-    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-typescript");
+    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-typescript", "plugin.wasm", {
+      trusted: true,
+    });
     expect(releaseInfo?.checksum?.length).toEqual(64);
     expect(result).toEqual({
       schemaVersion: 1,
@@ -145,7 +149,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // non-dprint repo
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/malobre/vue/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("malobre", "dprint-plugin-vue");
+    const releaseInfo = await getLatestReleaseInfo("malobre", "dprint-plugin-vue", "plugin.wasm", { trusted: true });
     expect(result).toEqual({
       schemaVersion: 1,
       url: `https://plugins.dprint.dev/malobre/vue-${releaseInfo!.tagName}.wasm`,
@@ -156,7 +160,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // non-dprint repo full name
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/malobre/dprint-plugin-vue/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("malobre", "dprint-plugin-vue");
+    const releaseInfo = await getLatestReleaseInfo("malobre", "dprint-plugin-vue", "plugin.wasm", { trusted: true });
     expect(result).toEqual({
       schemaVersion: 1,
       url: `https://plugins.dprint.dev/malobre/vue-${releaseInfo!.tagName}.wasm`,
@@ -167,7 +171,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // process plugin repo
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/dprint/exec/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-exec");
+    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-exec", "plugin.wasm", { trusted: true });
     expect(releaseInfo?.checksum?.length).toEqual(64);
     expect(result).toEqual({
       schemaVersion: 1,
@@ -180,7 +184,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // community repo published to npm
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/g-plane/malva/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("g-plane", "malva");
+    const releaseInfo = await getLatestReleaseInfo("g-plane", "malva", "plugin.wasm", { trusted: true });
     expect(result).toEqual({
       schemaVersion: 1,
       url: `https://plugins.dprint.dev/g-plane/malva-${releaseInfo!.tagName}.wasm`,
@@ -192,7 +196,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // plugin replaced by one in the dprint org
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/kachick/kdl/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-kdl");
+    const releaseInfo = await getLatestReleaseInfo("dprint", "dprint-plugin-kdl", "plugin.wasm", { trusted: true });
     expect(result).toEqual({
       schemaVersion: 1,
       url: `https://plugins.dprint.dev/kachick/kdl-${releaseInfo!.tagName}.wasm`,
@@ -212,7 +216,7 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   // community repo that doesn't publish its plugin as plugin.wasm
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/cmakefmt/cmakefmt/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("cmakefmt", "cmakefmt", "dprint-cmakefmt.wasm");
+    const releaseInfo = await getLatestReleaseInfo("cmakefmt", "cmakefmt", "dprint-cmakefmt.wasm", { trusted: true });
     expect(releaseInfo?.checksum?.length).toEqual(64);
     expect(result).toEqual({
       schemaVersion: 1,
@@ -223,7 +227,9 @@ it("tryResolveUserLatestJson", { timeout: 30_000 }, async () => {
   }
   {
     const result = await getValidResultForUrl("https://plugins.dprint.dev/azais-corentin/cmakefmt/latest.json");
-    const releaseInfo = await getLatestReleaseInfo("azais-corentin", "cmakefmt", "cmakefmt-dprint.wasm");
+    const releaseInfo = await getLatestReleaseInfo("azais-corentin", "cmakefmt", "cmakefmt-dprint.wasm", {
+      trusted: true,
+    });
     expect(releaseInfo?.checksum?.length).toEqual(64);
     expect(result).toEqual({
       schemaVersion: 1,

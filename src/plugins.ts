@@ -149,6 +149,22 @@ export interface PluginNpmInfo {
 // resolved repo name (ex. `dprint/dprint-plugin-typescript` and `g-plane/malva`)
 const npmPackagesByRepo = buildNpmPackagesByRepo();
 
+const INFO_JSON_REPOS = new Set(
+  infoJson.latest.map((plugin) => {
+    const { username, repoName } = getPluginRepo(plugin);
+    return `${username}/${repoName}`.toLowerCase();
+  }),
+);
+
+/** Returns true for repositories curated in this registry. */
+export function isTrustedRepo(username: string, repo: string) {
+  const key = `${username}/${repo}`.toLowerCase();
+  return INFO_JSON_REPOS.has(key)
+    || KNOWN_DPRINT_PLUGIN_REPOS.has(key)
+    || KNOWN_NON_PREFIXED_REPOS.has(key)
+    || APPROVED_ASSET_REPOS.has(key);
+}
+
 /**
  * The GitHub repo an info.json entry is published from. An entry's `name` is
  * the name the plugin reports about itself, which the cli matches against the
@@ -265,6 +281,7 @@ export async function getLatestInfo(username: string, repoName: string, origin: 
     username,
     repoName,
     getReleaseAssetName(username, repoName, "plugin.wasm"),
+    { trusted: isTrustedRepo(username, repoName) },
   );
   if (releaseInfo == null) {
     return undefined;
@@ -358,10 +375,12 @@ async function getFullRepoName(username: string, repoName: string) {
     return repoName;
   }
   const fullName = `dprint-plugin-${repoName}`;
-  if (KNOWN_NON_PREFIXED_REPOS.has(`${username}/${repoName}`)) {
+  const nonPrefixedKey = `${username}/${repoName}`.toLowerCase();
+  if (KNOWN_NON_PREFIXED_REPOS.has(nonPrefixedKey) || INFO_JSON_REPOS.has(nonPrefixedKey)) {
     return repoName;
   }
-  if (KNOWN_DPRINT_PLUGIN_REPOS.has(`${username}/${fullName}`)) {
+  const prefixedKey = `${username}/${fullName}`.toLowerCase();
+  if (KNOWN_DPRINT_PLUGIN_REPOS.has(prefixedKey) || INFO_JSON_REPOS.has(prefixedKey)) {
     return fullName;
   }
   if (await checkGithubRepoExists(username, fullName)) {
