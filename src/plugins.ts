@@ -116,6 +116,14 @@ const KNOWN_REPOS = new Set([
   ...EXTRA_KNOWN_REPOS,
 ]);
 
+// explicit allowlist of repos whose release assets may be proxied and cached
+// at `/:user/:repo/:tag/asset/:name`: all curated `dprint` org plugin repos
+// plus explicitly approved community process plugins
+const APPROVED_ASSET_REPOS = new Set([
+  ...[...KNOWN_REPOS].filter((repo) => repo.startsWith("dprint/")),
+  "drluckyspin/dprint-plugin-swift",
+]);
+
 /** Returns true when a URL targets a repository that is not curated in this registry. */
 export function isUntrustedRepoRequest(url: URL): boolean {
   const assetMatch = assetPattern.exec(url);
@@ -170,16 +178,8 @@ export function getPluginRepo(plugin: { repoUrl: string }) {
   return { username: username!, repoName: repoName! };
 }
 
-const APPROVED_ASSET_REPOS = new Set([
-  "drluckyspin/dprint-plugin-swift",
-]);
-
 export function isAssetAllowedRepo(username: string, repo: string) {
-  const lowerUsername = username.toLowerCase();
-  if (lowerUsername === "dprint") {
-    return true;
-  }
-  return APPROVED_ASSET_REPOS.has(`${lowerUsername}/${repo.toLowerCase()}`);
+  return APPROVED_ASSET_REPOS.has(`${username}/${repo}`.toLowerCase());
 }
 
 const assetNamePattern = "([A-Za-z0-9\\-\\._]+)";

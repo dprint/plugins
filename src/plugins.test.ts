@@ -68,6 +68,14 @@ it("tryResolveAssetUrl", () => {
     shouldCache: true,
   });
 
+  // non-plugin repo in dprint org — resolves but should not cache (redirect)
+  expect(
+    resolveAsset("https://plugins.dprint.dev/dprint/dprint/0.50.0/asset/dprint-x86_64-unknown-linux-gnu.zip"),
+  ).toEqual({
+    githubUrl: "https://github.com/dprint/dprint/releases/download/0.50.0/dprint-x86_64-unknown-linux-gnu.zip",
+    shouldCache: false,
+  });
+
   // org not on allow list — resolves but should not cache (redirect)
   expect(
     resolveAsset("https://plugins.dprint.dev/someone/some-repo/0.1.0/asset/file.zip"),
