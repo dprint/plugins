@@ -161,6 +161,43 @@ const INFO_JSON_REPOS = new Set(
   }),
 );
 
+/** Returns true when a URL targets a repository that is not curated in this registry. */
+export function isUntrustedRepoRequest(url: URL): boolean {
+  const assetMatch = assetPattern.exec(url);
+  if (assetMatch != null) {
+    const username = assetMatch.pathname.groups[0]!;
+    const repo = assetMatch.pathname.groups[1]!;
+    return !isAssetAllowedRepo(username, repo) && !isTrustedRepo(username, repo);
+  }
+
+  const latestMatch = userLatestPattern.exec(url);
+  if (latestMatch != null) {
+    const username = latestMatch.pathname.groups[0]!;
+    const shortRepo = latestMatch.pathname.groups[1]!;
+    if (LATEST_JSON_REDIRECTS.has(`${username}/${shortRepo}`.toLowerCase())) {
+      return false;
+    }
+    return !isTrustedRepo(username, shortRepo) && !isTrustedRepo(username, `dprint-plugin-${shortRepo}`);
+  }
+
+  const dprintMatch = dprintWasmPluginPattern.exec(url) ?? dprintProcessPluginPattern.exec(url);
+  if (dprintMatch != null) {
+    const shortRepo = dprintMatch.pathname.groups[0]!;
+    return !isTrustedRepo("dprint", `dprint-plugin-${shortRepo}`);
+  }
+
+  const userMatch = userWasmPluginPattern.exec(url)
+    ?? userProcessPluginPattern.exec(url)
+    ?? userSchemaPattern.exec(url);
+  if (userMatch != null) {
+    const username = userMatch.pathname.groups[0]!;
+    const shortRepo = userMatch.pathname.groups[1]!;
+    return !isTrustedRepo(username, shortRepo) && !isTrustedRepo(username, `dprint-plugin-${shortRepo}`);
+  }
+
+  return false;
+}
+
 /** Returns true for repositories curated in this registry. */
 export function isTrustedRepo(username: string, repo: string) {
   const key = `${username}/${repo}`.toLowerCase();

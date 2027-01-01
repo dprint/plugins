@@ -4,6 +4,7 @@ import oldMappings from "./old_redirects.json" with { type: "json" };
 import {
   isAssetAllowedRepo,
   isTrustedRepo,
+  isUntrustedRepoRequest,
   type PluginUrlResult,
   tryResolveAssetUrl,
   tryResolveLatestJson,
@@ -13,16 +14,31 @@ import {
 import { readInfoFile } from "./readInfoFile.js";
 import robotsTxt from "./robots.txt";
 import styleCSS from "./style.css";
+import { RealClock } from "./utils/clock.js";
 import { fetchWithRetries } from "./utils/fetchWithRetries.js";
 import { LruCache } from "./utils/LruCache.js";
 import { getCliInfo, GitHubRateLimitError } from "./utils/mod.js";
 import { isLatestUrl, r2Get, r2Put } from "./utils/r2Cache.js";
+import { RateLimiter } from "./utils/RateLimiter.js";
 
 const MAX_MEM_CACHE_BODY_SIZE = 10 * 1024 * 1024; // 10MB per entry
 const MAX_MEM_CACHE_TOTAL_BYTES = 24 * 1024 * 1024; // 24MB total in isolate RAM
 const MAX_UNTRUSTED_BODY_SIZE = 15 * 1024 * 1024; // 15MB for uncurated third-party repos
 const MAX_TRUSTED_BODY_SIZE = 100 * 1024 * 1024; // 100MB for curated/trusted repos
 const MAX_BUFFERED_BODY_SIZE = 16 * 1024 * 1024; // 16MB ceiling for buffered reads in Worker RAM
+
+const CACHE_CONTROL_IMMUTABLE = "public, max-age=31536000, immutable";
+const CACHE_CONTROL_STATIC = "public, max-age=86400";
+const CACHE_CONTROL_UNTRUSTED_ASSET = "public, max-age=3600";
+const CACHE_CONTROL_REDIRECT = "public, max-age=3600";
+const CACHE_CONTROL_LATEST_REDIRECT = "public, max-age=300";
+const CACHE_CONTROL_LATEST_ASSET = "public, max-age=300, stale-while-revalidate=60";
+const CACHE_CONTROL_DYNAMIC = "public, max-age=60, stale-while-revalidate=300";
+const CACHE_CONTROL_NOT_FOUND = "public, max-age=60";
+const CACHE_CONTROL_NO_STORE = "no-store";
+const CACHE_CONTROL_PRIVATE_NO_STORE = "private, no-store";
+
+const DEFAULT_CORS_ORIGIN = "https://dprint.dev";
 
 interface ServeOptions {
   trusted: boolean;
@@ -51,19 +67,16 @@ export function createRequestHandler() {
     sizeOf: (entry) => entry.body.byteLength,
   });
   const inFlightFetches = new Map<string, Promise<FetchBodyResult>>();
+  const fallbackClock = new RealClock();
+  const fallbackGeneralLimiter = new RateLimiter(fallbackClock, { limit: 600, timeWindowMs: 60_000 });
+  const fallbackUntrustedLimiter = new RateLimiter(fallbackClock, { limit: 30, timeWindowMs: 60_000 });
   return {
     async handleRequest(request: Request, ctx?: ExecutionContext) {
       try {
         return await handleInner(request, ctx);
       } catch (err) {
         if (err instanceof GitHubRateLimitError) {
-          return new Response("Too Many Requests", {
-            status: 429,
-            headers: {
-              "content-type": contentTypes.plain,
-              "retry-after": String(err.retryAfterSeconds),
-            },
-          });
+          return createRateLimitedResponse(err.retryAfterSeconds);
         }
         throw err;
       }
@@ -72,12 +85,26 @@ export function createRequestHandler() {
 
   async function handleInner(request: Request, ctx?: ExecutionContext) {
     const url = new URL(request.url);
+    const clientIp = request.headers.get("cf-connecting-ip");
+    if (clientIp != null) {
+      if (!(await checkRateLimit(env.GENERAL_RATE_LIMITER, fallbackGeneralLimiter, clientIp))) {
+        return createRateLimitedResponse(60);
+      }
+      if (
+        (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`] == null
+        && isUntrustedRepoRequest(url)
+        && !(await checkRateLimit(env.UNTRUSTED_REPO_RATE_LIMITER, fallbackUntrustedLimiter, clientIp))
+      ) {
+        return createRateLimitedResponse(60);
+      }
+    }
+
     const assetResult = tryResolveAssetUrl(url);
     if (assetResult != null) {
       if (!assetResult.shouldCache) {
-        return createRedirectResponse(request, assetResult.githubUrl);
+        return createRedirectResponse(request, assetResult.githubUrl, CACHE_CONTROL_REDIRECT);
       }
-      return servePlugin(request, assetResult.githubUrl, { trusted: true, shouldCacheR2: true }, ctx);
+      return servePlugin(request, url, assetResult.githubUrl, { trusted: true, shouldCacheR2: true }, ctx);
     }
 
     const githubUrl = await resolvePluginOrSchemaUrl(url);
@@ -88,47 +115,93 @@ export function createRequestHandler() {
         // plugin.json files resolve correctly
         const assetPath = githubUrlToAssetPath(githubUrl);
         if (assetPath != null) {
-          return createRedirectResponse(request, `${url.origin}${assetPath}`);
+          return createRedirectResponse(request, `${url.origin}${assetPath}`, CACHE_CONTROL_REDIRECT);
         }
         // `latest` non-wasm URLs have no versioned asset path, so redirect unapproved repos to GitHub
         if (parsedRelease == null || !isAssetAllowedRepo(parsedRelease.username, parsedRelease.repo)) {
-          return createRedirectResponse(request, githubUrl);
+          return createRedirectResponse(request, githubUrl, CACHE_CONTROL_LATEST_REDIRECT);
         }
-        return servePlugin(request, githubUrl, { trusted: true, shouldCacheR2: false }, ctx);
+        return servePlugin(request, url, githubUrl, { trusted: true, shouldCacheR2: false }, ctx);
       }
       const trusted = parsedRelease != null && isTrustedRepo(parsedRelease.username, parsedRelease.repo);
-      return servePlugin(request, githubUrl, {
+      return servePlugin(request, url, githubUrl, {
         trusted,
         shouldCacheR2: trusted && !isLatestUrl(githubUrl),
       }, ctx);
     }
 
+    const isBrowserJson = isBrowserAccept(request);
+    const jsonCacheKey = getEdgeCacheKey(url, isBrowserJson ? "pretty" : "compact");
+
+    if (
+      url.pathname.startsWith("/info.json")
+      || url.pathname.startsWith("/cli.json")
+      || url.pathname.endsWith("/latest.json")
+    ) {
+      const edgeHit = await matchEdgeCache(request, jsonCacheKey, true);
+      if (edgeHit != null) {
+        return edgeHit;
+      }
+    }
+
     const userLatestInfo = await tryResolveLatestJson(url);
     if (userLatestInfo != null) {
       if (userLatestInfo === 404) {
-        return new Response("Not Found", {
+        const res = new Response("Not Found", {
           status: 404,
+          headers: {
+            "content-type": contentTypes.plain,
+            "cache-control": CACHE_CONTROL_NOT_FOUND,
+          },
         });
+        await putEdgeCache(
+          request,
+          jsonCacheKey,
+          new Response("Not Found", {
+            status: 404,
+            headers: {
+              "content-type": contentTypes.plain,
+              "cache-control": CACHE_CONTROL_NOT_FOUND,
+            },
+          }),
+          ctx,
+        );
+        return res;
       } else if ("redirect" in userLatestInfo) {
-        return createRedirectResponse(request, userLatestInfo.redirect);
+        const { response, cacheable } = createRedirectResponsePair(
+          request,
+          userLatestInfo.redirect,
+          CACHE_CONTROL_LATEST_REDIRECT,
+        );
+        await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
+        return response;
       } else {
-        return createJsonResponse(userLatestInfo, request);
+        const { response, cacheable } = createJsonResponsePair(userLatestInfo, request, CACHE_CONTROL_DYNAMIC);
+        await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
+        return response;
       }
     }
 
     if (url.pathname.startsWith("/info.json")) {
       const infoFileData = await readInfoFile(url.origin, ctx);
-      return createJsonResponse(infoFileData, request);
+      const { response, cacheable } = createJsonResponsePair(infoFileData, request, CACHE_CONTROL_DYNAMIC);
+      await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
+      return response;
     }
 
     if (url.pathname.startsWith("/cli.json")) {
       const cliInfo = await getCliInfo();
-      return createJsonResponse(cliInfo, request);
+      const { response, cacheable } = createJsonResponsePair(cliInfo, request, CACHE_CONTROL_DYNAMIC);
+      await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
+      return response;
     }
 
     if (url.pathname === "/robots.txt") {
       return new Response(robotsTxt, {
-        headers: { "content-type": contentTypes.plain },
+        headers: {
+          "content-type": contentTypes.plain,
+          "cache-control": CACHE_CONTROL_STATIC,
+        },
         status: 200,
       });
     }
@@ -137,26 +210,33 @@ export function createRequestHandler() {
       return new Response(styleCSS, {
         headers: {
           "content-type": contentTypes.css,
+          "cache-control": CACHE_CONTROL_STATIC,
         },
         status: 200,
       });
     }
 
     if (url.pathname === "/") {
-      return renderHome(url.origin, ctx).then((home) =>
-        new Response(home, {
-          headers: {
-            "content-type": contentTypes.html,
-          },
-          status: 200,
-        })
-      ).catch((err) => {
+      const homeCacheKey = getEdgeCacheKey(url);
+      const edgeHit = await matchEdgeCache(request, homeCacheKey, false);
+      if (edgeHit != null) {
+        return edgeHit;
+      }
+      return renderHome(url.origin, ctx).then(async (home) => {
+        const headers = {
+          "content-type": contentTypes.html,
+          "cache-control": CACHE_CONTROL_DYNAMIC,
+        };
+        await putEdgeCache(request, homeCacheKey, new Response(home, { headers, status: 200 }), ctx);
+        return new Response(home, { headers, status: 200 });
+      }).catch((err) => {
         if (err instanceof GitHubRateLimitError) {
           throw err;
         }
         return new Response(`${err.toString?.() ?? err}`, {
           headers: {
             "content-type": contentTypes.plain,
+            "cache-control": CACHE_CONTROL_NO_STORE,
           },
           status: 500,
         });
@@ -168,16 +248,51 @@ export function createRequestHandler() {
 
   async function servePlugin(
     request: Request,
+    url: URL,
     githubUrl: string,
     options: ServeOptions,
     ctx?: ExecutionContext,
   ) {
+    const cacheKey = getEdgeCacheKey(url);
+    const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
+    if (!hasMemoryHit) {
+      const edgeHit = await matchEdgeCache(request, cacheKey, true);
+      if (edgeHit != null) {
+        return edgeHit;
+      }
+    }
+
     const result = await resolveBodyWithMemoryCache(githubUrl, options, ctx);
+    const cacheControl = getAssetCacheControl(result.status, githubUrl, options);
+    const allowOrigin = getAccessControlAllowOrigin(request);
+    const responseCacheControl = allowOrigin === DEFAULT_CORS_ORIGIN
+      ? cacheControl
+      : CACHE_CONTROL_PRIVATE_NO_STORE;
+
+    if (
+      !hasMemoryHit
+      && (result.body instanceof ArrayBuffer || typeof result.body === "string")
+      && cacheControl !== CACHE_CONTROL_NO_STORE
+      && (result.status === 200 || result.status === 404)
+    ) {
+      const cacheable = new Response(result.body, {
+        headers: {
+          "content-type": result.contentType,
+          "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
+          "Vary": "Origin",
+          "cache-control": cacheControl,
+        },
+        status: result.status,
+      });
+      await putEdgeCache(request, cacheKey, cacheable, ctx);
+    }
+
     return new Response(result.body, {
       headers: {
         "content-type": result.contentType,
-        "Access-Control-Allow-Origin": getAccessControlAllowOrigin(request),
+        "Access-Control-Allow-Origin": allowOrigin,
         "Vary": "Origin",
+        "cache-control": responseCacheControl,
       },
       status: result.status,
     });
@@ -328,7 +443,7 @@ export function createRequestHandler() {
 }
 
 export async function resolvePluginOrSchemaUrl(url: URL) {
-  const oldMapping = (oldMappings as { [oldUrl: string]: string })[url.toString()];
+  const oldMapping = (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`];
   if (oldMapping != null) {
     return oldMapping;
   }
@@ -343,41 +458,195 @@ export async function resolvePluginOrSchemaUrl(url: URL) {
 // builds a redirect that also carries the CORS header, because for
 // cross-origin fetches the browser runs the CORS check on the redirect
 // response itself — not just the final response it points at
-function createRedirectResponse(request: Request, location: string) {
-  return new Response(null, {
+function createRedirectResponse(request: Request, location: string, cacheControl: string) {
+  return createRedirectResponsePair(request, location, cacheControl).response;
+}
+
+function createRedirectResponsePair(request: Request, location: string, cacheControl: string) {
+  const allowOrigin = getAccessControlAllowOrigin(request);
+  const response = new Response(null, {
     status: 302,
     headers: {
       "location": location,
-      "Access-Control-Allow-Origin": getAccessControlAllowOrigin(request),
+      "Access-Control-Allow-Origin": allowOrigin,
       "Vary": "Origin",
+      "cache-control": allowOrigin === DEFAULT_CORS_ORIGIN ? cacheControl : CACHE_CONTROL_PRIVATE_NO_STORE,
     },
   });
+  const cacheable = new Response(null, {
+    status: 302,
+    headers: {
+      "location": location,
+      "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
+      "Vary": "Origin",
+      "cache-control": cacheControl,
+    },
+  });
+  return { response, cacheable };
 }
 
 function getAccessControlAllowOrigin(request: Request) {
   const origin = request.headers.get("origin");
   return origin != null && isLocalHostname(new URL(origin).hostname)
     ? origin
-    : "https://dprint.dev";
+    : DEFAULT_CORS_ORIGIN;
 }
 
 function isLocalHostname(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1";
 }
 
+function isBrowserAccept(request: Request) {
+  return request.headers.get("accept")?.includes("text/html") ?? false;
+}
+
 // pretty prints the json for a browser viewing it, which asks for html, and
 // otherwise keeps it small for the cli and other programs
-function createJsonResponse(data: unknown, request: Request) {
-  const isBrowser = request.headers.get("accept")?.includes("text/html") ?? false;
-  return new Response(JSON.stringify(data, undefined, isBrowser ? 2 : undefined), {
+function createJsonResponsePair(data: unknown, request: Request, cacheControl: string) {
+  const isBrowser = isBrowserAccept(request);
+  const allowOrigin = getAccessControlAllowOrigin(request);
+  const body = JSON.stringify(data, undefined, isBrowser ? 2 : undefined);
+  const response = new Response(body, {
     headers: {
       "content-type": contentTypes.json,
-      "Access-Control-Allow-Origin": getAccessControlAllowOrigin(request),
+      "Access-Control-Allow-Origin": allowOrigin,
       // the text differs by whether it's a browser
       "Vary": "Origin, Accept",
+      "cache-control": allowOrigin === DEFAULT_CORS_ORIGIN ? cacheControl : CACHE_CONTROL_PRIVATE_NO_STORE,
     },
     status: 200,
   });
+  const cacheable = new Response(body, {
+    headers: {
+      "content-type": contentTypes.json,
+      "Access-Control-Allow-Origin": DEFAULT_CORS_ORIGIN,
+      "Vary": "Origin, Accept",
+      "cache-control": cacheControl,
+    },
+    status: 200,
+  });
+  return { response, cacheable };
+}
+
+function createRateLimitedResponse(retryAfterSeconds: number) {
+  return new Response("Too Many Requests", {
+    status: 429,
+    headers: {
+      "content-type": contentTypes.plain,
+      "retry-after": String(retryAfterSeconds),
+      "cache-control": CACHE_CONTROL_NO_STORE,
+    },
+  });
+}
+
+async function checkRateLimit(
+  binding: RateLimit | undefined,
+  fallback: RateLimiter,
+  key: string,
+): Promise<boolean> {
+  if (binding != null) {
+    try {
+      const outcome = await binding.limit({ key });
+      return outcome.success;
+    } catch (err) {
+      console.warn("Rate limit binding error:", err);
+    }
+  }
+  return fallback.isAllowed(key);
+}
+
+function getAssetCacheControl(status: number, githubUrl: string, options: ServeOptions) {
+  if (status === 404) {
+    return CACHE_CONTROL_NOT_FOUND;
+  }
+  if (status !== 200) {
+    return CACHE_CONTROL_NO_STORE;
+  }
+  if (isLatestUrl(githubUrl)) {
+    return CACHE_CONTROL_LATEST_ASSET;
+  }
+  return options.trusted ? CACHE_CONTROL_IMMUTABLE : CACHE_CONTROL_UNTRUSTED_ASSET;
+}
+
+// canonical cache key ignoring client query strings so arbitrary query params cannot bust edge cache
+function getEdgeCacheKey(url: URL, variant?: string) {
+  const cacheUrl = variant == null
+    ? `${url.origin}${url.pathname}`
+    : `${url.origin}${url.pathname}?__v=${encodeURIComponent(variant)}`;
+  return new Request(cacheUrl, { method: "GET" });
+}
+
+function getDefaultCache(): Cache | undefined {
+  return (caches as unknown as { default?: Cache }).default;
+}
+
+async function matchEdgeCache(
+  request: Request,
+  cacheKey: Request,
+  includeCors: boolean,
+): Promise<Response | undefined> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return undefined;
+  }
+  const cache = getDefaultCache();
+  if (cache == null) {
+    return undefined;
+  }
+  // resolve CORS before matching so an invalid Origin never leaks a matched body stream
+  const allowOrigin = includeCors ? getAccessControlAllowOrigin(request) : undefined;
+  let cached: Response | undefined;
+  try {
+    cached = await cache.match(cacheKey);
+    if (cached == null) {
+      return undefined;
+    }
+    const headers = new Headers(cached.headers);
+    if (allowOrigin != null && headers.has("Access-Control-Allow-Origin")) {
+      headers.set("Access-Control-Allow-Origin", allowOrigin);
+      if (allowOrigin !== DEFAULT_CORS_ORIGIN) {
+        headers.set("cache-control", CACHE_CONTROL_PRIVATE_NO_STORE);
+      }
+    }
+    if (request.method === "HEAD") {
+      await cached.body?.cancel().catch(() => {});
+      return new Response(null, { status: cached.status, headers });
+    }
+    return new Response(cached.body, { status: cached.status, headers });
+  } catch (err) {
+    await cached?.body?.cancel().catch(() => {});
+    console.warn("Edge cache match error:", err);
+    return undefined;
+  }
+}
+
+async function putEdgeCache(
+  request: Request,
+  cacheKey: Request,
+  cacheableResponse: Response,
+  ctx?: ExecutionContext,
+) {
+  if (request.method !== "GET") {
+    await cacheableResponse.body?.cancel().catch(() => {});
+    return;
+  }
+  const cache = getDefaultCache();
+  if (cache == null) {
+    await cacheableResponse.body?.cancel().catch(() => {});
+    return;
+  }
+  const cacheControl = cacheableResponse.headers.get("cache-control");
+  if (cacheControl == null || cacheControl.includes("no-store") || cacheControl.includes("private")) {
+    await cacheableResponse.body?.cancel().catch(() => {});
+    return;
+  }
+  const putPromise = cache.put(cacheKey, cacheableResponse).catch((err) => {
+    console.warn("Edge cache put error:", err);
+  });
+  if (ctx != null) {
+    ctx.waitUntil(putPromise);
+  } else {
+    await putPromise;
+  }
 }
 
 // converts a GitHub release URL to a local asset path
@@ -523,5 +792,8 @@ function create404Response() {
   return new Response(null, {
     status: 404,
     statusText: "Not Found",
+    headers: {
+      "cache-control": CACHE_CONTROL_NOT_FOUND,
+    },
   });
 }
