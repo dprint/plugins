@@ -39,6 +39,7 @@ const CACHE_CONTROL_NO_STORE = "no-store";
 const CACHE_CONTROL_PRIVATE_NO_STORE = "private, no-store";
 
 const DEFAULT_CORS_ORIGIN = "https://dprint.dev";
+const CANONICAL_ORIGIN = "https://plugins.dprint.dev";
 
 interface ServeOptions {
   trusted: boolean;
@@ -92,6 +93,7 @@ export function createRequestHandler() {
 
   async function handleInner(request: Request, ctx?: ExecutionContext) {
     const url = new URL(request.url);
+    const canonicalOrigin = getCanonicalOrigin(url);
     const clientIp = request.headers.get("cf-connecting-ip");
     if (clientIp != null) {
       if (!(await checkRateLimit(env.GENERAL_RATE_LIMITER, fallbackGeneralLimiter, clientIp))) {
@@ -111,7 +113,7 @@ export function createRequestHandler() {
       if (!assetResult.shouldCache) {
         return createRedirectResponse(request, assetResult.githubUrl, CACHE_CONTROL_REDIRECT);
       }
-      return servePlugin(request, url, assetResult.githubUrl, { trusted: true, shouldCacheR2: true }, ctx);
+      return servePlugin(request, canonicalOrigin, assetResult.githubUrl, { trusted: true, shouldCacheR2: true }, ctx);
     }
 
     const githubUrl = await resolvePluginOrSchemaUrl(url);
@@ -122,31 +124,30 @@ export function createRequestHandler() {
         // plugin.json files resolve correctly
         const assetPath = githubUrlToAssetPath(githubUrl);
         if (assetPath != null) {
-          return createRedirectResponse(request, `${url.origin}${assetPath}`, CACHE_CONTROL_REDIRECT);
+          return createRedirectResponse(request, `${canonicalOrigin}${assetPath}`, CACHE_CONTROL_REDIRECT);
         }
         // `latest` non-wasm URLs have no versioned asset path, so redirect unapproved repos to GitHub
         if (parsedRelease == null || !isAssetAllowedRepo(parsedRelease.username, parsedRelease.repo)) {
           return createRedirectResponse(request, githubUrl, CACHE_CONTROL_LATEST_REDIRECT);
         }
-        return servePlugin(request, url, githubUrl, { trusted: true, shouldCacheR2: false }, ctx);
+        return servePlugin(request, canonicalOrigin, githubUrl, { trusted: true, shouldCacheR2: false }, ctx);
       }
       const trusted = parsedRelease != null && isTrustedRepo(parsedRelease.username, parsedRelease.repo);
-      return servePlugin(request, url, githubUrl, {
+      return servePlugin(request, canonicalOrigin, githubUrl, {
         trusted,
         shouldCacheR2: trusted && !isLatestUrl(githubUrl),
       }, ctx);
     }
 
     const isBrowserJson = isBrowserAccept(request);
-    const jsonCachePath = url.pathname.endsWith("/latest.json")
-      ? url.pathname.toLowerCase()
-      : url.pathname;
-    const jsonCacheKey = getEdgeCacheKey(url.origin, jsonCachePath, isBrowserJson ? "pretty" : "compact");
+    const isLatestJson = url.pathname.endsWith("/latest.json");
+    const jsonCachePath = isLatestJson ? url.pathname.toLowerCase() : url.pathname;
+    const jsonCacheKey = getEdgeCacheKey(canonicalOrigin, jsonCachePath, isBrowserJson ? "pretty" : "compact");
 
     if (
-      url.pathname.startsWith("/info.json")
-      || url.pathname.startsWith("/cli.json")
-      || url.pathname.endsWith("/latest.json")
+      url.pathname === "/info.json"
+      || url.pathname === "/cli.json"
+      || isLatestJson
     ) {
       const edgeHit = await matchEdgeCache(request, jsonCacheKey, true);
       if (edgeHit != null) {
@@ -154,7 +155,7 @@ export function createRequestHandler() {
       }
     }
 
-    const userLatestInfo = await tryResolveLatestJson(url);
+    const userLatestInfo = await tryResolveLatestJson(url, canonicalOrigin);
     if (userLatestInfo != null) {
       if (userLatestInfo === 404) {
         const res = new Response("Not Found", {
@@ -192,14 +193,14 @@ export function createRequestHandler() {
       }
     }
 
-    if (url.pathname.startsWith("/info.json")) {
-      const infoFileData = await readInfoFile(url.origin, ctx);
+    if (url.pathname === "/info.json") {
+      const infoFileData = await readInfoFile(canonicalOrigin, ctx);
       const { response, cacheable } = createJsonResponsePair(infoFileData, request, CACHE_CONTROL_DYNAMIC);
       await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
       return response;
     }
 
-    if (url.pathname.startsWith("/cli.json")) {
+    if (url.pathname === "/cli.json") {
       const cliInfo = await getCliInfo();
       const { response, cacheable } = createJsonResponsePair(cliInfo, request, CACHE_CONTROL_DYNAMIC);
       await putEdgeCache(request, jsonCacheKey, cacheable, ctx);
@@ -227,12 +228,12 @@ export function createRequestHandler() {
     }
 
     if (url.pathname === "/") {
-      const homeCacheKey = getEdgeCacheKey(url.origin, url.pathname);
+      const homeCacheKey = getEdgeCacheKey(canonicalOrigin, url.pathname);
       const edgeHit = await matchEdgeCache(request, homeCacheKey, false);
       if (edgeHit != null) {
         return edgeHit;
       }
-      return renderHome(url.origin, ctx).then(async (home) => {
+      return renderHome(canonicalOrigin, ctx).then(async (home) => {
         const headers = {
           "content-type": contentTypes.html,
           "cache-control": CACHE_CONTROL_DYNAMIC,
@@ -258,14 +259,14 @@ export function createRequestHandler() {
 
   async function servePlugin(
     request: Request,
-    url: URL,
+    canonicalOrigin: string,
     githubUrl: string,
     options: ServeOptions,
     ctx?: ExecutionContext,
   ) {
     // key edge cache on canonical githubUrl so owner/repo casing and short/full
     // aliases share a single cached entry
-    const cacheKey = getEdgeCacheKey(url.origin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
+    const cacheKey = getEdgeCacheKey(canonicalOrigin, `/__cache/plugin/${encodeURIComponent(githubUrl)}`);
     const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
       const edgeHit = await matchEdgeCache(request, cacheKey, true);
@@ -594,8 +595,15 @@ function getAssetCacheControl(status: number, githubUrl: string, options: ServeO
   return options.trusted ? CACHE_CONTROL_IMMUTABLE : CACHE_CONTROL_UNTRUSTED_ASSET;
 }
 
+function getCanonicalOrigin(url: URL) {
+  if ((url.protocol === "http:" || url.protocol === "https:") && isLocalHostname(url.hostname)) {
+    return url.origin;
+  }
+  return CANONICAL_ORIGIN;
+}
+
 function getOldMapping(url: URL) {
-  return (oldMappings as { [oldUrl: string]: string })[`${url.origin}${url.pathname}`.toLowerCase()];
+  return (oldMappings as { [oldUrl: string]: string })[`${CANONICAL_ORIGIN}${url.pathname}`.toLowerCase()];
 }
 
 // canonical cache key ignoring client query strings so arbitrary query params cannot bust edge cache

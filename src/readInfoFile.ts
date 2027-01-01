@@ -3,6 +3,7 @@ import infoJson from "../info.json" with { type: "json" };
 import { getLatestInfo, getPluginRepo, type PluginNpmInfo } from "./plugins.js";
 import { getSchemaPluginInfo, type SchemaPluginInfo } from "./schemaPluginInfo.js";
 import { getDownloadCounts, type PluginDownloadCounts } from "./utils/analytics.js";
+import { LruCache } from "./utils/LruCache.js";
 import { getNpmDownloadCounts, getNpmLatestVersions } from "./utils/npm.js";
 
 // only typing what's used on the server
@@ -63,7 +64,7 @@ interface CacheEntry {
 const REFRESH_AFTER_MS = 5 * 60 * 1_000; // past this, serve the cached copy but refresh in the background
 const MAX_STALE_MS = 6 * 60 * 60 * 1_000; // past this, block and rebuild rather than serve stale data
 
-const memoryCache = new Map<string, CacheEntry>();
+const memoryCache = new LruCache<string, CacheEntry>({ size: 4 });
 const inFlightBuilds = new Map<string, Promise<CacheEntry>>();
 
 export async function readInfoFile(origin: string, ctx?: ExecutionContext): Promise<Readonly<PluginsData>> {
