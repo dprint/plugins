@@ -9,7 +9,7 @@ export interface RateLimiterOptions {
 export class RateLimiter {
   #clock: Clock;
   #timestampsByHostname = new LruCache<string, number[]>({
-    size: 100_000,
+    size: 10_000,
   });
 
   #limit: number;
@@ -28,8 +28,7 @@ export class RateLimiter {
       timestamps = [];
       this.#timestampsByHostname.set(hostname, timestamps);
     } else {
-      // remove the first timestamp if it's outside the time window
-      if (timestamps.length > 0 && currentTime - timestamps[0] > this.#timeWindowMs) {
+      while (timestamps.length > 0 && currentTime - timestamps[0]! > this.#timeWindowMs) {
         timestamps.shift();
       }
     }

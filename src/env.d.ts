@@ -17,5 +17,7 @@ declare namespace Cloudflare {
     DPRINT_PLUGINS_ANALYTICS_TOKEN?: string;
     PLUGIN_CACHE: R2Bucket;
     DPRINT_PLUGIN_DOWNLOAD_ANALYTICS: AnalyticsEngineDataset;
+    GENERAL_RATE_LIMITER?: RateLimit;
+    UNTRUSTED_REPO_RATE_LIMITER?: RateLimit;
   }
 }
