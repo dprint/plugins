@@ -73,7 +73,7 @@ async function queryDownloadCounts(): Promise<Map<string, PluginDownloadCounts>>
   };
   for (const row of body.data) {
     const downloads = Number(row.downloads) || 0;
-    const counts = getOrCreateCounts(result, row.plugin);
+    const counts = getOrCreateCounts(result, row.plugin.toLowerCase());
     counts.allVersions += downloads;
     counts.byTag.set(row.tag, (counts.byTag.get(row.tag) ?? 0) + downloads);
   }
