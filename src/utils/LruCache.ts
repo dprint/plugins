@@ -17,18 +17,34 @@ export class LruCacheSet<TKey> {
 interface LruCacheNode<TKey, TValue> {
   key: TKey;
   value: TValue;
+  bytes: number;
   prev?: LruCacheNode<TKey, TValue>;
   next?: LruCacheNode<TKey, TValue>;
 }
 
+export interface LruCacheOptions<TValue> {
+  size: number;
+  maxBytes?: number;
+  sizeOf?: (value: TValue) => number;
+}
+
 export class LruCache<TKey, TValue> {
   readonly #size: number;
+  readonly #maxBytes: number;
+  readonly #sizeOf: ((value: TValue) => number) | undefined;
   #map = new Map<TKey, LruCacheNode<TKey, TValue>>();
   #head: LruCacheNode<TKey, TValue> | undefined;
   #tail: LruCacheNode<TKey, TValue> | undefined;
+  #totalBytes = 0;
 
-  constructor(options: { size: number }) {
+  constructor(options: LruCacheOptions<TValue>) {
     this.#size = options.size;
+    this.#maxBytes = options.maxBytes ?? Infinity;
+    this.#sizeOf = options.sizeOf;
+  }
+
+  get totalBytes() {
+    return this.#totalBytes;
   }
 
   get(key: TKey) {
@@ -41,17 +57,32 @@ export class LruCache<TKey, TValue> {
   }
 
   set(key: TKey, value: TValue) {
+    const bytes = this.#sizeOf ? this.#sizeOf(value) : 0;
+    if (bytes > this.#maxBytes) {
+      this.remove(key);
+      return;
+    }
+
     let node = this.#map.get(key);
 
     if (node) {
+      this.#totalBytes += bytes - node.bytes;
       node.value = value;
+      node.bytes = bytes;
       this.#moveToFront(node);
+      while (this.#totalBytes > this.#maxBytes && this.#tail && this.#tail !== node) {
+        this.#removeLeastRecentlyUsed();
+      }
     } else {
-      node = { key, value };
-      if (this.#map.size === this.#size) {
+      node = { key, value, bytes };
+      while (
+        this.#tail != null
+        && (this.#map.size >= this.#size || this.#totalBytes + bytes > this.#maxBytes)
+      ) {
         this.#removeLeastRecentlyUsed();
       }
       this.#map.set(key, node);
+      this.#totalBytes += bytes;
       this.#addToFront(node);
     }
   }
@@ -59,6 +90,7 @@ export class LruCache<TKey, TValue> {
   remove(key: TKey) {
     const node = this.#map.get(key);
     if (node) {
+      this.#totalBytes -= node.bytes;
       this.#removeNode(node);
       this.#map.delete(key);
     }
@@ -68,6 +100,7 @@ export class LruCache<TKey, TValue> {
     this.#map.clear();
     this.#head = undefined;
     this.#tail = undefined;
+    this.#totalBytes = 0;
   }
 
   #removeNode(node: LruCacheNode<TKey, TValue>) {
@@ -82,11 +115,15 @@ export class LruCache<TKey, TValue> {
     } else {
       this.#tail = node.prev;
     }
+
+    node.prev = undefined;
+    node.next = undefined;
   }
 
   #removeLeastRecentlyUsed(): void {
     if (!this.#tail) return;
 
+    this.#totalBytes -= this.#tail.bytes;
     this.#map.delete(this.#tail.key);
     this.#removeNode(this.#tail);
   }
