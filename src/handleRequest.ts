@@ -293,11 +293,17 @@ export function createRequestHandler() {
     if (!hasMemoryHit) {
       const edgeHit = await matchEdgeCache(request, cacheKey, true, options.contentType);
       if (edgeHit != null) {
+        if (request.method === "GET" && edgeHit.status === 200 && options.trusted) {
+          trackPluginDownloadForGithubUrl(githubUrl);
+        }
         return edgeHit;
       }
     }
 
     const result = await resolveBodyWithMemoryCache(githubUrl, options, ctx);
+    if (request.method === "GET" && result.status === 200 && options.trusted) {
+      trackPluginDownloadForGithubUrl(githubUrl);
+    }
     const cacheControl = getAssetCacheControl(result.status, githubUrl, options);
     const allowOrigin = getAccessControlAllowOrigin(request);
     const responseCacheControl = allowOrigin === DEFAULT_CORS_ORIGIN
@@ -499,7 +505,6 @@ async function resolvePluginOrSchemaTarget(url: URL): Promise<ResolvedTarget | u
   }
   const pluginResult = await tryResolvePluginUrl(url);
   if (pluginResult != null) {
-    trackPluginDownload(pluginResult);
     return { githubUrl: pluginResult.githubUrl, kind: "plugin" };
   }
   const schemaUrl = await tryResolveSchemaUrl(url);
@@ -856,6 +861,24 @@ function contentTypeForUrl(url: string) {
   if (url.endsWith(".wasm")) return contentTypes.wasm;
   if (url.endsWith(".json") || url.endsWith(".exe-plugin")) return contentTypes.json;
   return contentTypes.octetStream;
+}
+
+function trackPluginDownloadForGithubUrl(githubUrl: string) {
+  const parsed = parseGithubReleaseUrl(githubUrl);
+  if (parsed == null || !isTrackablePluginFile(parsed.fileName)) {
+    return;
+  }
+  trackPluginDownload({
+    githubUrl,
+    username: parsed.username.toLowerCase(),
+    repo: parsed.repo.toLowerCase(),
+    tag: parsed.tag,
+  });
+}
+
+function isTrackablePluginFile(fileName: string) {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith(".wasm") || lower === "plugin.json" || lower.endsWith(".exe-plugin");
 }
 
 function trackPluginDownload(result: PluginUrlResult) {
