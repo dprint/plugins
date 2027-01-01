@@ -283,7 +283,7 @@ export type LatestJsonResult =
 const userLatestPattern = new URLPattern({
   pathname: `/${userRepoPattern}/latest.json`,
 });
-export async function tryResolveLatestJson(url: URL): Promise<LatestJsonResult | undefined> {
+export async function tryResolveLatestJson(url: URL, origin = url.origin): Promise<LatestJsonResult | undefined> {
   const result = userLatestPattern.exec(url);
   if (!result) {
     return undefined;
@@ -297,9 +297,9 @@ export async function tryResolveLatestJson(url: URL): Promise<LatestJsonResult |
   const shortRepoName = result.pathname.groups[1]!.toLowerCase();
   const redirectTarget = LATEST_JSON_REDIRECTS.get(`${username}/${shortRepoName}`);
   if (redirectTarget != null) {
-    return { redirect: `${url.origin}/${redirectTarget}/latest.json` };
+    return { redirect: `${origin}/${redirectTarget}/latest.json` };
   }
-  const latestInfo = await getLatestInfo(username, shortRepoName, url.origin);
+  const latestInfo = await getLatestInfo(username, shortRepoName, origin);
   if (latestInfo == null) {
     return 404;
   }
