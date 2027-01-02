@@ -66,7 +66,10 @@ export async function getSchemaPluginInfo(
     return info;
   } catch (err) {
     // not cached, since it's probably temporary
-    console.error(`Failed reading the plugin info in ${schemaGithubUrl}.`, err);
+    console.error(
+      `Failed reading the plugin info in ${schemaGithubUrl}: ${err instanceof Error ? err.message : err}`,
+      err,
+    );
     return undefined;
   }
 }

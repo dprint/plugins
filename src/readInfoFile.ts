@@ -63,6 +63,7 @@ interface CacheEntry {
 // keyed by origin because the resolved plugin urls embed the request's origin.
 const REFRESH_AFTER_MS = 5 * 60 * 1_000; // past this, serve the cached copy but refresh in the background
 const MAX_STALE_MS = 6 * 60 * 60 * 1_000; // past this, block and rebuild rather than serve stale data
+const SCHEMA_FETCH_CONCURRENCY = 6;
 
 const memoryCache = new LruCache<string, CacheEntry>({ size: 4 });
 const inFlightBuilds = new Map<string, Promise<CacheEntry>>();
@@ -188,8 +189,14 @@ async function buildInfoFile(
       npmDownloadCounts: await npmDownloadCountsPromise,
       npmVersions: await npmVersionsPromise,
     };
-    // these are release assets rather than GitHub api requests, so they're fetched together
-    const schemaInfos = await Promise.all(released.map(({ info }) => getSchemaPluginInfo(info.schemaGithubUrl)));
+    // bound concurrency so cold R2 builds do not burst dozens of simultaneous
+    // unauthenticated release asset downloads against GitHub
+    const schemaInfos = await mapWithConcurrency(
+      released,
+      SCHEMA_FETCH_CONCURRENCY,
+      ({ info }) =>
+        info.schemaGithubUrl != null ? getSchemaPluginInfo(info.schemaGithubUrl) : Promise.resolve(undefined),
+    );
     const previousByName = new Map(previous?.latest.map((plugin) => [plugin.name, plugin]));
     return released.map(({ plugin, info }, i) =>
       toPluginData(plugin, info, sources, schemaInfos[i], previousByName.get(plugin.name))
@@ -204,7 +211,7 @@ export interface PluginReleaseInfo {
   repoUrl: string;
   downloadKey: string;
   tag: string;
-  schemaGithubUrl: string;
+  schemaGithubUrl: string | undefined;
 }
 
 /** What the build looked up for the plugins as a whole. */
@@ -274,4 +281,24 @@ function currentVersionDownloads(counts: PluginDownloadCounts | undefined, tag: 
     return 0;
   }
   return (counts.byTag.get(tag) ?? 0) + (counts.byTag.get("latest") ?? 0);
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) {
+        return;
+      }
+      results[index] = await fn(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }

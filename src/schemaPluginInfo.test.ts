@@ -185,3 +185,22 @@ it("should time out a stalled schema.json response body read", async () => {
   expect(await promise).toEqual(undefined);
   expect(await env.PLUGIN_CACHE.get("someone/stalled/releases/download/1.0.0/schema.json")).toEqual(null);
 });
+
+it("should include error message details when schema fetch fails with a non-404 status", async () => {
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("rate limited", { status: 429, headers: { "retry-after": "60" } })),
+  );
+
+  const result = await getSchemaPluginInfo(
+    "https://github.com/someone/ratelimited/releases/download/1.0.0/schema.json",
+  );
+  expect(result).toBeUndefined();
+  expect(errorSpy).toHaveBeenCalledWith(
+    expect.stringContaining(
+      "Failed fetching https://github.com/someone/ratelimited/releases/download/1.0.0/schema.json: 429",
+    ),
+    expect.any(Error),
+  );
+});
