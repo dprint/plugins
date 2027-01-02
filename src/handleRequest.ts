@@ -30,6 +30,7 @@ const MAX_TRUSTED_BODY_SIZE = 100 * 1024 * 1024; // 100MB for curated/trusted re
 const MAX_BUFFERED_BODY_SIZE = 16 * 1024 * 1024; // 16MB ceiling for buffered reads in Worker RAM
 const ASSET_FETCH_TIMEOUT_MS = 20_000;
 const HEAD_FETCH_TIMEOUT_MS = 10_000;
+const NOT_FOUND_CACHE_TTL_MS = 60_000;
 
 const CACHE_CONTROL_IMMUTABLE = "public, max-age=31536000, immutable";
 const CACHE_CONTROL_STATIC = "public, max-age=86400";
@@ -84,6 +85,7 @@ interface FetchBodyResult {
   body: ArrayBuffer | ReadableStream | string | null;
   status: number;
   contentType: string;
+  cacheControl?: string;
 }
 
 const contentTypes = {
@@ -102,6 +104,7 @@ export function createRequestHandler() {
     maxBytes: MAX_MEM_CACHE_TOTAL_BYTES,
     sizeOf: (body) => body.byteLength,
   });
+  const notFoundCache = new LruCache<string, number>({ size: 2000 });
   const inFlightFetches = new Map<string, Promise<FetchBodyResult>>();
   const fallbackClock = new RealClock();
   const fallbackGeneralLimiter = new RateLimiter(fallbackClock, { limit: 600, timeWindowMs: 60_000 });
@@ -343,7 +346,8 @@ export function createRequestHandler() {
     if (request.method === "HEAD") {
       return servePluginHead(request, cacheKey, githubUrl, options, safeContentType);
     }
-    const hasMemoryHit = options.trusted && memoryCache.get(githubUrl) != null;
+    const allowMemoryCache = options.trusted && !isLatestUrl(githubUrl);
+    const hasMemoryHit = allowMemoryCache && memoryCache.get(githubUrl) != null;
     if (!hasMemoryHit) {
       const edgeHit = await matchEdgeCache(request, cacheKey, true, safeContentType, ASSET_SECURITY_HEADERS);
       if (edgeHit != null) {
@@ -358,7 +362,7 @@ export function createRequestHandler() {
     if (request.method === "GET" && result.status === 200 && options.trusted) {
       trackPluginDownloadForGithubUrl(githubUrl);
     }
-    const cacheControl = getAssetCacheControl(result.status, githubUrl, options);
+    const cacheControl = result.cacheControl ?? getAssetCacheControl(result.status, githubUrl, options);
     const allowOrigin = getAccessControlAllowOrigin(request);
     const responseCacheControl = allowOrigin === DEFAULT_CORS_ORIGIN
       ? cacheControl
@@ -403,7 +407,7 @@ export function createRequestHandler() {
     safeContentType: string,
   ) {
     const allowOrigin = getAccessControlAllowOrigin(request);
-    if (options.trusted) {
+    if (options.trusted && !isLatestUrl(githubUrl)) {
       const cached = memoryCache.get(githubUrl);
       if (cached != null) {
         return createPluginHeadResponse(
@@ -420,6 +424,19 @@ export function createRequestHandler() {
     const edgeHit = await matchEdgeCache(request, cacheKey, true, safeContentType, ASSET_SECURITY_HEADERS);
     if (edgeHit != null) {
       return edgeHit;
+    }
+
+    const remainingNotFoundSecs = getCachedNotFoundRemainingSeconds(githubUrl);
+    if (remainingNotFoundSecs != null) {
+      return createPluginHeadResponse(
+        404,
+        contentTypes.plain,
+        undefined,
+        githubUrl,
+        options,
+        allowOrigin,
+        `public, max-age=${remainingNotFoundSecs}`,
+      );
     }
 
     if (options.shouldCacheR2) {
@@ -453,7 +470,9 @@ export function createRequestHandler() {
     await response.body?.cancel().catch(() => {});
 
     if (!response.ok) {
-      if (response.status !== 404) {
+      if (response.status === 404) {
+        recordNotFound(githubUrl);
+      } else {
         console.error(`GitHub HEAD fetch error: ${response.status} ${response.statusText} for ${githubUrl}`);
       }
       const status = response.status === 405 ? 502 : response.status;
@@ -469,6 +488,7 @@ export function createRequestHandler() {
       return createPluginHeadResponse(413, contentTypes.plain, undefined, githubUrl, options, allowOrigin);
     }
 
+    notFoundCache.remove(githubUrl);
     return createPluginHeadResponse(200, safeContentType, contentLength, githubUrl, options, allowOrigin);
   }
 
@@ -478,8 +498,10 @@ export function createRequestHandler() {
     safeContentType: string,
     ctx?: ExecutionContext,
   ): Promise<FetchBodyResult> {
-    // L1: in-memory cache (trusted entries only so untrusted repos cannot evict curated plugins)
-    if (options.trusted) {
+    const allowMemoryCache = options.trusted && !isLatestUrl(githubUrl);
+    // L1: in-memory cache (trusted versioned entries only so untrusted repos cannot evict
+    // curated plugins and mutable `latest` URLs do not stay stale indefinitely in RAM)
+    if (allowMemoryCache) {
       const cached = memoryCache.get(githubUrl);
       if (cached != null) {
         return {
@@ -506,7 +528,7 @@ export function createRequestHandler() {
       : result;
 
     if (
-      options.trusted
+      allowMemoryCache
       && resolvedResult.status === 200
       && resolvedResult.body instanceof ArrayBuffer
       && resolvedResult.body.byteLength <= MAX_MEM_CACHE_BODY_SIZE
@@ -529,6 +551,16 @@ export function createRequestHandler() {
     safeContentType: string,
     ctx?: ExecutionContext,
   ): Promise<FetchBodyResult> {
+    const remainingNotFoundSecs = getCachedNotFoundRemainingSeconds(githubUrl);
+    if (remainingNotFoundSecs != null) {
+      return {
+        body: "Not Found",
+        status: 404,
+        contentType: contentTypes.plain,
+        cacheControl: `public, max-age=${remainingNotFoundSecs}`,
+      };
+    }
+
     const maxBodySize = options.trusted ? MAX_TRUSTED_BODY_SIZE : MAX_UNTRUSTED_BODY_SIZE;
 
     // L2: R2 (only curated/approved repos are persisted in R2)
@@ -558,7 +590,9 @@ export function createRequestHandler() {
           throw signal.reason ?? new DOMException("Aborted", "AbortError");
         }
         if (!response.ok) {
-          if (response.status !== 404) {
+          if (response.status === 404) {
+            recordNotFound(githubUrl);
+          } else {
             console.error(`GitHub fetch error: ${response.status} ${response.statusText} for ${githubUrl}`);
           }
           await response.body?.cancel().catch(() => {});
@@ -631,6 +665,10 @@ export function createRequestHandler() {
       throw err;
     }
 
+    if (fetched.status === 200) {
+      notFoundCache.remove(githubUrl);
+    }
+
     if (options.shouldCacheR2 && fetched.status === 200 && fetched.body instanceof ArrayBuffer) {
       const r2Promise = r2Put(githubUrl, fetched.body, fetched.contentType);
       if (ctx != null) {
@@ -641,6 +679,23 @@ export function createRequestHandler() {
     }
 
     return fetched;
+  }
+
+  function getCachedNotFoundRemainingSeconds(githubUrl: string) {
+    const expiresAt = notFoundCache.get(githubUrl);
+    if (expiresAt == null) {
+      return undefined;
+    }
+    const remainingMs = expiresAt - Date.now();
+    if (remainingMs <= 0) {
+      notFoundCache.remove(githubUrl);
+      return undefined;
+    }
+    return Math.ceil(remainingMs / 1000);
+  }
+
+  function recordNotFound(githubUrl: string) {
+    notFoundCache.set(githubUrl, Date.now() + NOT_FOUND_CACHE_TTL_MS);
   }
 }
 
@@ -763,8 +818,9 @@ function createPluginHeadResponse(
   githubUrl: string,
   options: ServeOptions,
   allowOrigin: string,
+  cacheControlOverride?: string,
 ) {
-  const cacheControl = getAssetCacheControl(status, githubUrl, options);
+  const cacheControl = cacheControlOverride ?? getAssetCacheControl(status, githubUrl, options);
   const headers: Record<string, string> = {
     "content-type": contentType,
     "Access-Control-Allow-Origin": allowOrigin,
