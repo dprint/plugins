@@ -18,6 +18,8 @@ export class GitHubRateLimitError extends Error {
 export interface GitHubRequestOptions {
   /** Whether this lookup is for a trusted/known repository with reserved queue and quota priority. */
   trusted?: boolean;
+  /** Release asset name for the plugin's schema.json (defaults to "schema.json"). */
+  schemaAssetName?: string;
 }
 
 const TRUSTED_RATE_LIMIT_RESERVE = 500;
@@ -110,6 +112,7 @@ export interface ReleaseInfo {
   tagName: string;
   checksum: string | undefined;
   kind: "wasm" | "process";
+  hasSchema: boolean;
 }
 
 // the wasm asset name may be overridden for repos that don't publish it as plugin.wasm
@@ -124,7 +127,7 @@ export async function getLatestReleaseInfo(
     return undefined;
   }
   const latest = releases.find((release) => !release.draft && !release.prerelease);
-  return latest ? getReleaseInfo(latest, wasmAssetName) : undefined;
+  return latest ? getReleaseInfo(latest, wasmAssetName, options?.schemaAssetName ?? "schema.json") : undefined;
 }
 
 export async function getCliInfo() {
@@ -184,19 +187,27 @@ async function fetchRepoExists(url: string) {
   }
 }
 
-function getReleaseInfo(data: GitHubRelease, wasmAssetName: string): ReleaseInfo | undefined {
+function getReleaseInfo(
+  data: GitHubRelease,
+  wasmAssetName: string,
+  schemaAssetName: string,
+): ReleaseInfo | undefined {
   if (typeof data.tag_name !== "string" || !isValidTagName(data.tag_name)) {
     return undefined;
   }
+  const kind = getPluginKind();
   return {
     tagName: data.tag_name,
     checksum: getChecksum(),
-    kind: getPluginKind(),
+    kind,
+    hasSchema: hasAsset(schemaAssetName),
   };
 
   function getChecksum() {
-    const assetName = getPluginKind() === "wasm" ? wasmAssetName : "plugin.json";
-    const asset = data.assets?.find((a) => a.name === assetName);
+    const assetName = kind === "wasm" ? wasmAssetName : "plugin.json";
+    const asset = Array.isArray(data.assets)
+      ? data.assets.find((a) => a != null && typeof a === "object" && a.name === assetName)
+      : undefined;
     if (asset?.digest) {
       const match = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest);
       if (match?.[1]) {
@@ -207,19 +218,19 @@ function getReleaseInfo(data: GitHubRelease, wasmAssetName: string): ReleaseInfo
   }
 
   function getPluginKind(): ReleaseInfo["kind"] {
-    if (!(data.assets instanceof Array)) {
-      return "wasm";
-    }
+    return hasAsset("plugin.json") ? "process" : "wasm";
+  }
 
+  function hasAsset(name: string) {
+    if (!Array.isArray(data.assets)) {
+      return false;
+    }
     for (const asset of data.assets) {
-      if (typeof asset === "object" && typeof asset.name === "string") {
-        if (asset.name === "plugin.json") {
-          return "process";
-        }
+      if (asset != null && typeof asset === "object" && asset.name === name) {
+        return true;
       }
     }
-
-    return "wasm";
+    return false;
   }
 }
 

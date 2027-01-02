@@ -291,11 +291,12 @@ export async function getLatestInfo(username: string, repoName: string, origin: 
   if (!isValidRepoName(repoName)) {
     return undefined;
   }
+  const schemaAssetName = getReleaseAssetName(username, repoName, "schema.json");
   const releaseInfo = await getLatestReleaseInfo(
     username,
     repoName,
     getReleaseAssetName(username, repoName, "plugin.wasm"),
-    { trusted: isTrustedRepo(username, repoName) },
+    { trusted: isTrustedRepo(username, repoName), schemaAssetName },
   );
   if (releaseInfo == null) {
     return undefined;
@@ -320,10 +321,10 @@ export async function getLatestInfo(username: string, repoName: string, origin: 
     // downloads are recorded under and the tag of the latest release
     downloadKey: `${username}/${repoName}`,
     tag: releaseInfo.tagName,
-    // the schema.json of the latest release, which may say what info.json lists about the plugin
-    schemaGithubUrl: `https://github.com/${username}/${repoName}/releases/download/${releaseInfo.tagName}/${
-      getReleaseAssetName(username, repoName, "schema.json")
-    }`,
+    // the schema.json of the latest release when published as a release asset
+    schemaGithubUrl: releaseInfo.hasSchema
+      ? `https://github.com/${username}/${repoName}/releases/download/${releaseInfo.tagName}/${schemaAssetName}`
+      : undefined,
     // the npm package this plugin is published to, when it has one
     npm: npmPackagesByRepo.get(`${username}/${repoName}`),
     // why this plugin shouldn't be used anymore, when it's been replaced
