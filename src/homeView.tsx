@@ -17,54 +17,7 @@ export function renderHomeHtml(pluginsData: PluginsData) {
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/style.css" />
-    <script>
-      addEventListener("load", () => {
-        let resetTimeout;
-        for (const button of document.getElementsByClassName("copy-button")) {
-          button.addEventListener("click", () => {
-            const url = button.dataset.url;
-            if (navigator.clipboard != null) {
-              navigator.clipboard.writeText(url).catch(() => {});
-            } else {
-              // fallback for older browsers
-              const textArea = document.createElement("textarea");
-              textArea.value = url;
-              document.body.appendChild(textArea);
-              textArea.select();
-              document.execCommand("copy");
-              document.body.removeChild(textArea);
-            }
-            const original = button.textContent;
-            button.textContent = "copied ✓";
-            button.classList.add("copied");
-            clearTimeout(resetTimeout);
-            resetTimeout = setTimeout(() => {
-              button.textContent = original;
-              button.classList.remove("copied");
-            }, 1600);
-          });
-        }
-
-        // live filter
-        const search = document.getElementById("plugin-search");
-        if (search != null) {
-          const rows = document.getElementsByClassName("plugin-row");
-          const table = document.getElementsByClassName("plugin-table")[0];
-          const noMatches = document.getElementById("no-matches");
-          search.addEventListener("input", () => {
-            const query = search.value.trim().toLowerCase();
-            let visible = 0;
-            for (const row of rows) {
-              const match = query === "" || (row.dataset.search || "").indexOf(query) !== -1;
-              row.hidden = !match;
-              if (match) visible++;
-            }
-            if (table != null) table.hidden = visible === 0;
-            if (noMatches != null) noMatches.hidden = visible !== 0;
-          });
-        }
-      });
-    </script>
+    <script src="/home.js" defer></script>
   </head>
   <body>
     ${content}
