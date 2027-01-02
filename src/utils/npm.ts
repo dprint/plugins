@@ -1,6 +1,6 @@
 import { fetchWithRetries } from "./fetchWithRetries.js";
 import { LruCacheWithExpiry } from "./LruCache.js";
-import { withTimeout } from "./withTimeout.js";
+import { readTextWithSignal, withTimeout } from "./withTimeout.js";
 
 const REGISTRY_URL = "https://registry.npmjs.org";
 // npm reports downloads for a package as a whole rather than per version, so
@@ -76,19 +76,18 @@ async function getForEachPackage<T>(packageNames: string[], getValue: (packageNa
 const FETCH_TIMEOUT_MS = 10_000;
 
 async function fetchJson(url: string) {
-  const response = await withTimeout(
-    (signal) =>
-      fetchWithRetries(url, {
-        headers: { "user-agent": "dprint-plugins" },
-        signal,
-      }, /* retries */ 1),
-    FETCH_TIMEOUT_MS,
-  );
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Invalid response status: ${response.status}\n\n${text}`);
-  }
-  return await response.json();
+  const text = await withTimeout(async (signal) => {
+    const response = await fetchWithRetries(url, {
+      headers: { "user-agent": "dprint-plugins" },
+      signal,
+    }, /* retries */ 1);
+    const bodyText = await readTextWithSignal(response, signal);
+    if (!response.ok) {
+      throw new Error(`Invalid response status: ${response.status}\n\n${bodyText}`);
+    }
+    return bodyText;
+  }, FETCH_TIMEOUT_MS);
+  return JSON.parse(text);
 }
 
 function validatePackageName(packageName: string) {

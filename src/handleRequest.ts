@@ -21,12 +21,15 @@ import { LruCache } from "./utils/LruCache.js";
 import { getCliInfo, GitHubRateLimitError } from "./utils/mod.js";
 import { isLatestUrl, r2Get, r2Head, r2Put } from "./utils/r2Cache.js";
 import { RateLimiter } from "./utils/RateLimiter.js";
+import { TimeoutError, withTimeout } from "./utils/withTimeout.js";
 
 const MAX_MEM_CACHE_BODY_SIZE = 10 * 1024 * 1024; // 10MB per entry
 const MAX_MEM_CACHE_TOTAL_BYTES = 24 * 1024 * 1024; // 24MB total in isolate RAM
 const MAX_UNTRUSTED_BODY_SIZE = 15 * 1024 * 1024; // 15MB for uncurated third-party repos
 const MAX_TRUSTED_BODY_SIZE = 100 * 1024 * 1024; // 100MB for curated/trusted repos
 const MAX_BUFFERED_BODY_SIZE = 16 * 1024 * 1024; // 16MB ceiling for buffered reads in Worker RAM
+const ASSET_FETCH_TIMEOUT_MS = 20_000;
+const HEAD_FETCH_TIMEOUT_MS = 10_000;
 
 const CACHE_CONTROL_IMMUTABLE = "public, max-age=31536000, immutable";
 const CACHE_CONTROL_STATIC = "public, max-age=86400";
@@ -438,10 +441,27 @@ export function createRequestHandler() {
       }
     }
 
-    const response = await fetchWithRetries(githubUrl, {
-      method: "HEAD",
-      headers: { "user-agent": "dprint-plugins" },
-    });
+    let response: Response;
+    try {
+      response = await withTimeout(async (signal) => {
+        const res = await fetchWithRetries(githubUrl, {
+          method: "HEAD",
+          headers: { "user-agent": "dprint-plugins" },
+          signal,
+        }, /* retries */ 1);
+        if (signal.aborted) {
+          await res.body?.cancel().catch(() => {});
+          throw signal.reason ?? new DOMException("Aborted", "AbortError");
+        }
+        return res;
+      }, HEAD_FETCH_TIMEOUT_MS);
+    } catch (err) {
+      if (err instanceof TimeoutError) {
+        console.error(`GitHub HEAD fetch timed out for ${githubUrl}`);
+        return createPluginHeadResponse(504, contentTypes.plain, undefined, githubUrl, options, allowOrigin);
+      }
+      throw err;
+    }
     await response.body?.cancel().catch(() => {});
 
     if (!response.ok) {
@@ -536,75 +556,95 @@ export function createRequestHandler() {
     }
 
     // L3: fetch from GitHub
-    const response = await fetchWithRetries(githubUrl, {
-      // don't need the github token here because these assets
-      // are not part of the github api
-      headers: { "user-agent": "dprint-plugins" },
-    });
-    if (!response.ok) {
-      if (response.status !== 404) {
-        console.error(`GitHub fetch error: ${response.status} ${response.statusText} for ${githubUrl}`);
+    let fetched: FetchBodyResult;
+    try {
+      fetched = await withTimeout(async (signal) => {
+        const response = await fetchWithRetries(githubUrl, {
+          // don't need the github token here because these assets
+          // are not part of the github api
+          headers: { "user-agent": "dprint-plugins" },
+          signal,
+        }, /* retries */ 1);
+        if (signal.aborted) {
+          await response.body?.cancel().catch(() => {});
+          throw signal.reason ?? new DOMException("Aborted", "AbortError");
+        }
+        if (!response.ok) {
+          if (response.status !== 404) {
+            console.error(`GitHub fetch error: ${response.status} ${response.statusText} for ${githubUrl}`);
+          }
+          await response.body?.cancel().catch(() => {});
+          return {
+            body: response.status === 404 ? "Not Found" : response.statusText || "Upstream Error",
+            status: response.status,
+            contentType: contentTypes.plain,
+          };
+        }
+
+        const contentType = safeContentType;
+        const hasContentEncoding = response.headers.has("content-encoding");
+        const contentLength = hasContentEncoding
+          ? undefined
+          : parseContentLength(response.headers.get("content-length"));
+        if (contentLength != null && contentLength > maxBodySize) {
+          await response.body?.cancel().catch(() => {});
+          return createPayloadTooLargeResult();
+        }
+
+        // stream large known-length trusted assets directly to avoid buffering >16MB in Worker RAM
+        if (
+          options.trusted
+          && contentLength != null
+          && contentLength > MAX_BUFFERED_BODY_SIZE
+          && response.body != null
+        ) {
+          const limitedStream = createByteLimitedStream(response.body, contentLength);
+          if (options.shouldCacheR2 && ctx != null) {
+            const [clientStream, r2Branch] = limitedStream.tee();
+            const fixedStream = new FixedLengthStream(contentLength);
+            const abortController = new AbortController();
+            const pipePromise = r2Branch.pipeTo(fixedStream.writable, { signal: abortController.signal })
+              .catch((err) => {
+                if (!abortController.signal.aborted) {
+                  console.warn("Failed piping asset stream to R2:", err);
+                }
+              });
+            const putPromise = r2Put(githubUrl, fixedStream.readable, contentType, () => abortController.abort());
+            ctx.waitUntil(Promise.all([pipePromise, putPromise]));
+            return { body: clientStream, status: 200, contentType };
+          }
+          return { body: limitedStream, status: 200, contentType };
+        }
+
+        const bufferLimit = Math.min(maxBodySize, MAX_BUFFERED_BODY_SIZE);
+        const requireWasmMagic = !options.trusted && githubUrl.endsWith(".wasm");
+        const readResult = await readArrayBufferWithLimit(response, bufferLimit, requireWasmMagic, signal);
+        if (readResult === "too-large") {
+          return createPayloadTooLargeResult();
+        }
+        if (readResult === "invalid-wasm") {
+          return {
+            body: "Invalid WebAssembly plugin",
+            status: 502,
+            contentType: contentTypes.plain,
+          };
+        }
+        return { body: readResult, status: 200, contentType };
+      }, ASSET_FETCH_TIMEOUT_MS);
+    } catch (err) {
+      if (err instanceof TimeoutError) {
+        console.error(`GitHub fetch timed out for ${githubUrl}`);
+        return {
+          body: "Gateway Timeout",
+          status: 504,
+          contentType: contentTypes.plain,
+        };
       }
-      await response.body?.cancel().catch(() => {});
-      return {
-        body: response.status === 404 ? "Not Found" : response.statusText || "Upstream Error",
-        status: response.status,
-        contentType: contentTypes.plain,
-      };
+      throw err;
     }
 
-    const contentType = safeContentType;
-    const hasContentEncoding = response.headers.has("content-encoding");
-    const contentLength = hasContentEncoding
-      ? undefined
-      : parseContentLength(response.headers.get("content-length"));
-    if (contentLength != null && contentLength > maxBodySize) {
-      await response.body?.cancel();
-      return createPayloadTooLargeResult();
-    }
-
-    // stream large known-length trusted assets directly to avoid buffering >16MB in Worker RAM
-    if (
-      options.trusted
-      && contentLength != null
-      && contentLength > MAX_BUFFERED_BODY_SIZE
-      && response.body != null
-    ) {
-      const limitedStream = createByteLimitedStream(response.body, contentLength);
-      if (options.shouldCacheR2 && ctx != null) {
-        const [clientStream, r2Branch] = limitedStream.tee();
-        const fixedStream = new FixedLengthStream(contentLength);
-        const abortController = new AbortController();
-        const pipePromise = r2Branch.pipeTo(fixedStream.writable, { signal: abortController.signal })
-          .catch((err) => {
-            if (!abortController.signal.aborted) {
-              console.warn("Failed piping asset stream to R2:", err);
-            }
-          });
-        const putPromise = r2Put(githubUrl, fixedStream.readable, contentType, () => abortController.abort());
-        ctx.waitUntil(Promise.all([pipePromise, putPromise]));
-        return { body: clientStream, status: 200, contentType };
-      }
-      return { body: limitedStream, status: 200, contentType };
-    }
-
-    const bufferLimit = Math.min(maxBodySize, MAX_BUFFERED_BODY_SIZE);
-    const requireWasmMagic = !options.trusted && githubUrl.endsWith(".wasm");
-    const readResult = await readArrayBufferWithLimit(response, bufferLimit, requireWasmMagic);
-    if (readResult === "too-large") {
-      return createPayloadTooLargeResult();
-    }
-    if (readResult === "invalid-wasm") {
-      return {
-        body: "Invalid WebAssembly plugin",
-        status: 502,
-        contentType: contentTypes.plain,
-      };
-    }
-    const body = readResult;
-
-    if (options.shouldCacheR2) {
-      const r2Promise = r2Put(githubUrl, body, contentType);
+    if (options.shouldCacheR2 && fetched.status === 200 && fetched.body instanceof ArrayBuffer) {
+      const r2Promise = r2Put(githubUrl, fetched.body, fetched.contentType);
       if (ctx != null) {
         ctx.waitUntil(r2Promise);
       } else {
@@ -612,7 +652,7 @@ export function createRequestHandler() {
       }
     }
 
-    return { body, status: 200, contentType };
+    return fetched;
   }
 }
 
@@ -984,11 +1024,20 @@ async function readArrayBufferWithLimit(
   response: Response,
   maxBytes: number,
   requireWasmMagic: boolean,
+  signal: AbortSignal,
 ): Promise<ArrayBuffer | "too-large" | "invalid-wasm"> {
+  if (signal.aborted) {
+    await response.body?.cancel().catch(() => {});
+    throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  }
   if (response.body == null) {
     return requireWasmMagic ? "invalid-wasm" : new ArrayBuffer(0);
   }
   const reader = response.body.getReader();
+  const onAbort = () => {
+    reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   const magicPrefix = new Uint8Array(4);
   let magicLen = 0;
@@ -996,6 +1045,9 @@ async function readArrayBufferWithLimit(
   try {
     while (true) {
       const { done, value } = await reader.read();
+      if (signal.aborted) {
+        throw signal.reason ?? new DOMException("Aborted", "AbortError");
+      }
       if (done) {
         break;
       }
@@ -1016,6 +1068,7 @@ async function readArrayBufferWithLimit(
       chunks.push(value);
     }
   } finally {
+    signal.removeEventListener("abort", onAbort);
     reader.releaseLock();
   }
   if (requireWasmMagic && (magicLen < 4 || !hasWasmMagicBytes(magicPrefix))) {

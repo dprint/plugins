@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import infoJson from "../../info.json" with { type: "json" };
 import { fetchWithRetries } from "./fetchWithRetries.js";
 import { LazyExpirableValue } from "./LazyExpirableValue.js";
+import { readTextWithSignal, withTimeout } from "./withTimeout.js";
 
 // download counts come from the Analytics Engine dataset that each plugin
 // download writes a data point to (see trackPluginDownload in handleRequest.ts).
@@ -18,6 +19,7 @@ export interface PluginDownloadCounts {
 
 const DATASET = "dprint-plugin-downloads";
 const WINDOW_DAYS = 30;
+const ANALYTICS_FETCH_TIMEOUT_MS = 10_000;
 
 let downloadCounts = createDownloadCountsLoader();
 
@@ -77,23 +79,28 @@ async function queryDownloadCounts(): Promise<Map<string, PluginDownloadCounts>>
 
   // index1 is `username/repo`, blob1 is the tag, double1 is 1 per download
   const query = buildDownloadCountsQuery(getKnownPluginKeys());
-  const response = await fetchWithRetries(
-    `https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`,
-    {
-      method: "POST",
-      headers: {
-        "authorization": `Bearer ${token}`,
-        "content-type": "text/plain",
+  const text = await withTimeout(async (signal) => {
+    const response = await fetchWithRetries(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`,
+      {
+        method: "POST",
+        headers: {
+          "authorization": `Bearer ${token}`,
+          "content-type": "text/plain",
+        },
+        body: query,
+        signal,
       },
-      body: query,
-    },
-  );
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Analytics query failed: ${response.status}\n\n${text}`);
-  }
+      /* retries */ 1,
+    );
+    const bodyText = await readTextWithSignal(response, signal);
+    if (!response.ok) {
+      throw new Error(`Analytics query failed: ${response.status}\n\n${bodyText}`);
+    }
+    return bodyText;
+  }, ANALYTICS_FETCH_TIMEOUT_MS);
 
-  const body = await response.json() as {
+  const body = JSON.parse(text) as {
     data: { plugin: string; tag: string; downloads: number | string }[];
   };
   for (const row of body.data) {
