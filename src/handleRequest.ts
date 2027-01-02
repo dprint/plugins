@@ -316,26 +316,14 @@ export function createRequestHandler() {
       if (edgeHit != null) {
         return edgeHit;
       }
-      return renderHome(canonicalOrigin, ctx).then(async (home) => {
-        const headers = {
-          "content-type": contentTypes.html,
-          "cache-control": CACHE_CONTROL_DYNAMIC,
-          ...HOME_SECURITY_HEADERS,
-        };
-        await putEdgeCache(request, homeCacheKey, new Response(home, { headers, status: 200 }), ctx);
-        return new Response(home, { headers, status: 200 });
-      }).catch((err) => {
-        if (err instanceof GitHubRateLimitError) {
-          throw err;
-        }
-        return new Response(`${err.toString?.() ?? err}`, {
-          headers: {
-            "content-type": contentTypes.plain,
-            "cache-control": CACHE_CONTROL_NO_STORE,
-          },
-          status: 500,
-        });
-      });
+      const home = await renderHome(canonicalOrigin, ctx);
+      const headers = {
+        "content-type": contentTypes.html,
+        "cache-control": CACHE_CONTROL_DYNAMIC,
+        ...HOME_SECURITY_HEADERS,
+      };
+      await putEdgeCache(request, homeCacheKey, new Response(home, { headers, status: 200 }), ctx);
+      return new Response(home, { headers, status: 200 });
     }
 
     return create404Response();
